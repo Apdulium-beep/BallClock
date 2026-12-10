@@ -13,6 +13,7 @@
 #include "remotecontrol.h"
 #include "framecodec.h"
 #include "art.h"
+#include "feeds.h"
 
 CRGB leds[geo::LED_COUNT];
 float lightAvg = 0;
@@ -27,6 +28,8 @@ static String remoteClient;
 static uint8_t gBright = 255;
 static String usbTx;
 static size_t usbTxPos = 0;
+static bool usbCommandPending=false;
+static uint32_t usbStateAt=0;
 
 // Send telemetry in small nonblocking chunks: no Serial.print of a full frame.
 static void usbPump() {
@@ -44,12 +47,16 @@ String clockStateJson() {
   char tb[12]; time_t now = time(nullptr); tm t; localtime_r(&now, &t);
   snprintf(tb, sizeof(tb), "%02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
   const String ip = netConnected() ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
-  return "{\"device\":\"ballclock\",\"api_version\":1,\"protocol\":3,\"art\":"+artJson(S.bmode==BG_DRAW)+",\"s\":" + settingsToJson() + ",\"t\":{\"time\":\"" + String(tb)
+  return "{\"device\":\"ballclock\",\"firmware_version\":\"2.0\",\"api_version\":1,\"protocol\":3,\"scan\":"+netScanJson()+",\"feeds\":"+feedsJson()+",\"art\":"+artJson(S.bmode==BG_DRAW)+",\"s\":" + settingsToJson() + ",\"t\":{\"time\":\"" + String(tb)
     + "\",\"synced\":" + String(timeValid() ? 1 : 0) + ",\"adc\":" + String((int)lightAvg)
     + ",\"night\":" + String(nightActive ? 1 : 0) + ",\"brightness\":" + String(gBright)
     + ",\"remote\":" + String(remoteEnabled && millis()-remoteAt < 1500 ? 1 : 0) + ",\"ip\":\"" + ip
     + "\",\"ap\":" + String(netApMode()?1:0) + ",\"wifi\":" + String(netConnected()?2:(!S.apOnly && S.ssid[0]?1:0))
     + ",\"hasPass\":" + String(S.pass[0]?1:0) + ",\"saved\":" + String(settingsAreSaved()?1:0)
+    + ",\"wifiStatus\":" + String((int)WiFi.status()) + ",\"wifiPasswordSet\":" + String(S.pass[0]?1:0)
+    + ",\"wifiReason\":" + String(netDisconnectReason())
+    + ",\"apPasswordSupported\":1,\"apSecured\":" + String(S.apPass[0]?1:0)
+    + ",\"apActiveSecured\":" + String(netApSecured()?1:0)
     + ",\"wifiMode\":" + String((int)WiFi.getMode()) + ",\"channel\":" + String(WiFi.channel())
     + ",\"apClients\":" + String(WiFi.softAPgetStationNum())
     + ",\"uptimeMs\":" + String(millis()) + ",\"freeHeap\":" + String(ESP.getFreeHeap())
@@ -146,22 +153,29 @@ void walkTest() {
 // ---------- Serial: T HH:MM | W | ? | set <ключ> <значение> ----------
 void handleSerial() {
   if (usbTx.length()) return; // never interleave replies with a telemetry line
-  if (!Serial.available()) return;
   static String input;
   static bool overflow=false;
-  bool complete = false;
-  while (Serial.available()) {
+  static bool complete = false;
+  while (!complete && Serial.available()) {
     const char c = (char)Serial.read();
     if (c == '\n') { complete = true; break; }
     if (input.length() < 4096) input += c;else overflow=true;
+    // Keep draining UART during HTTPS. A large drawing/frame upload takes
+    // priority over a provider refresh and must not overflow the RX FIFO.
+    if(input.length()>96&&feedsBusy())feedsYieldForControl();
   }
-  if (!complete) return;
-  String l = input; input = "";
+  usbCommandPending=complete||input.length();
+  if (!complete || feedsBusy()) return;
+  String l = input; input = "";complete=false;usbCommandPending=false;
   if(overflow){overflow=false;Serial.println(F("error command_too_long"));return;}
   if(l.length() && l[l.length()-1]=='\r') l=l.substring(0,l.length()-1);
-  if(!l.startsWith("set ")) l.trim(); // preserve significant SSID/password whitespace
+  if(!l.startsWith("set ")&&!l.startsWith("ap_password ")) l.trim(); // preserve significant password whitespace
   if (!l.length()) return;
-  if (l == "state") { usbState();
+  if(l.startsWith("feed ")&&!clockControlAllowed("usb")){Serial.println(F("error busy"));return;}
+  if (l == "state") { usbStateAt=millis();usbState();
+  } else if(l=="feed refresh") {feedsRefresh();Serial.println(F("ok"));
+  } else if(l.startsWith("feed search ")) {Serial.println(feedsSearch(l.substring(12))?F("ok"):F("error search"));
+  } else if(l.startsWith("feed show ")) {const String id=l.substring(10);char *end=nullptr;long n=strtol(id.c_str(),&end,10);Serial.println(id.length()&&end&&!*end&&feedsPreview(n)?F("ok"):F("error unavailable"));
   } else if(l.startsWith("art put ")) {
     if(!clockControlAllowed("usb")){Serial.println(F("error busy"));return;}
     const int sep=l.indexOf(' ',8),bar=l.indexOf('|',sep+1);const String slot=l.substring(8,sep);
@@ -175,6 +189,13 @@ void handleSerial() {
   } else if (l == "stop") {
     if(!clockStopRemote("usb")) Serial.println(F("error busy"));
     else Serial.println(settingsSaveNow() ? F("ok") : F("error save"));
+  } else if(l.startsWith("ap_password ")) {
+    if(!clockControlAllowed("usb"))Serial.println(F("error busy"));
+    else if(!settingsValidate("apPass",l.substring(12)))Serial.println(F("error ap_password_invalid"));
+    else Serial.println(netSetApPassword(l.substring(12))?F("ok"):F("error save"));
+  } else if(l == "wifi_scan") {
+    if(!clockControlAllowed("usb"))Serial.println(F("error busy"));
+    else Serial.println(netScanStart()?F("ok"):F("error scan_busy_or_failed"));
   } else if(l == "wifi_connect") {
     if(!clockControlAllowed("usb")) Serial.println(F("error busy"));
     else if(!S.apOnly && !S.ssid[0]) Serial.println(F("error ssid"));
@@ -198,8 +219,8 @@ void handleSerial() {
   } else if (l.startsWith("time ")) {
     if(!clockControlAllowed("usb")) { Serial.println(F("error busy")); return; }
     unsigned long epoch; int gmt;
-    if (sscanf(l.c_str() + 5, "%lu %d", &epoch, &gmt) == 2 && epoch > 1600000000UL && gmt >= -720 && gmt <= 840) {
-      settingsSet("gmt", String(gmt)); setClock(epoch); timeApply(); Serial.println(F("ok"));
+    if (sscanf(l.c_str() + 5, "%lu %d", &epoch, &gmt) == 2 && epoch > 1600000000UL && settingsSet("gmt", String(gmt))) {
+      setClock(epoch); timeApply(); Serial.println(F("ok"));
     } else Serial.println(F("error time"));
   } else if (l[0] == 'T' || l[0] == 't') {
     int h, m;
@@ -247,7 +268,13 @@ void setup() {
 }
 
 void loop() {
-  usbPump(); handleSerial(); netTick(); webTick(); settingsTick(); artSelect();
+  usbPump();handleSerial();
+  // Serialize large controller replies with TLS: telemetry plus a selected
+  // drawing must never compete for the final few KiB of ESP8266 heap.
+  if(!feedsBusy()){webTick();settingsTick();artSelect();}
+  netTick();
+  const bool remote=remoteEnabled&&millis()-remoteAt<1500;
+  feedsTick(S.netData&&!remote&&(!nightActive||S.feedNight),!netScanBusy()&&!remote&&!usbTx.length()&&!usbCommandPending&&!Serial.available()&&millis()-usbStateAt>750);
   if (netTakeConnectEvent() && S.showIp) ipShowStart = millis();
 
   static uint32_t last = 0;

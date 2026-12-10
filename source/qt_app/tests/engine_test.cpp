@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include "geometry.h"
+#include "infotext.h"
 
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
@@ -103,6 +104,47 @@ int main(int argc,char **argv) {
     p.drawDigits=1;if(!renderOnPc(p,12,34,0,raw,shown,error)||!raw.contains(QByteArray::fromHex("ffffff")))return 32;
     p.drawDigits=0;p.night=1;if(!renderOnPc(p,12,34,0,raw,shown,error)||raw!=QByteArray(384,0))return 33;
     std::puts("PASS: drawing per-pixel static/fade/blink/phase, wrap-safe animation, optional time layer and night suppression.");
+    p.info.active=true;p.info.duration=10000;p.info.elapsed=5000;std::strcpy(p.info.text,"T -12.3C");p.night=0;
+    if(!renderOnPc(p,12,34,0,raw,shown,error)||raw==QByteArray(384,0)||!raw.contains(QByteArray::fromHex("ffffff")))return 34;
+    const auto scrolling=raw;p.info.elapsed=6000;if(!renderOnPc(p,12,34,0,raw,shown,error)||raw==scrolling)return 35;
+    p.info.stale=true;if(!renderOnPc(p,12,34,0,raw,shown,error)||!raw.contains(QByteArray::fromHex("ff8c00")))return 36;
+    p.night=1;if(!renderOnPc(p,12,34,0,raw,shown,error)||!raw.contains(QByteArray::fromHex("ff0000")))return 37;
+    p.night=0;p.info.stale=false;p.info.elapsed=0;p.color=0xffffff;
+    for(uint8_t style:{1,2})for(char c:QByteArray("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-+.:/%")){
+        p.font=style;
+        p.info.text[0]=c;p.info.text[1]=0;
+        if(!renderOnPc(p,12,34,0,raw,shown,error))return 38;
+        int actualPixels=0,expectedPixels=0;for(uint64_t bits=infoGlyph(c,style);bits;bits>>=1)expectedPixels+=bits&1;
+        for(int i=0;i<geo::LED_COUNT;++i){const int row=geo::ledRow[i]-1,col=geo::ledX[i]-16+INFO_MASK_SHIFT;
+            const bool expected=row>=0&&row<5&&col>=0&&col<10&&(infoGlyph(c,style)&(uint64_t(1)<<(row*10+col)));
+            const bool actual=raw.mid(i*3,3)==QByteArray::fromHex("ffffff");actualPixels+=actual;
+            if(actual!=expected)return 39;
+        }
+        if(actualPixels!=expectedPixels)return 40;
+    }
+    std::strcpy(p.info.text,"HHHHHHHHHHHH");
+    for(uint32_t elapsed=0;elapsed<=10000;elapsed+=100){p.info.elapsed=elapsed;
+        if(!renderOnPc(p,12,34,0,raw,shown,error))return 41;
+        const int offset=20-int(uint64_t(elapsed)*67/10000); // 12*4-1 + viewport20
+        for(int i=0;i<geo::LED_COUNT;++i){const int row=geo::ledRow[i]-1;bool expected=false;
+            if(row>=0&&row<5)for(int c=0;c<12;++c){const int x=geo::ledX[i]-2*(offset+4*c);const uint8_t stencil[5]={0x41,0x22,0x55,0x22,0x41};if(x>=0&&x<=6&&(stencil[row]&(1u<<x)))expected=true;}
+            if((raw.mid(i*3,3)==QByteArray::fromHex("ffffff"))!=expected)return 42;
+        }
+    }
+    for(int style:{1,2}){
+        p.font=style;p.bmode=0;p.blink=0;p.lead=1;p.info.active=false;
+        if(!renderOnPc(p,12,34,0,raw,shown,error))return 43;const QByteArray clock=raw;
+        p.info.active=true;p.info.elapsed=0;std::strcpy(p.info.text,"12 34");
+        if(!renderOnPc(p,12,34,0,raw,shown,error))return 44;
+        for(int i=0;i<geo::LED_COUNT;++i){const int row=geo::ledRow[i],col=(geo::ledX[i]+row-3)/2;
+            const bool colon=(row==2&&col==9)||(row==4&&col==(style==2?10:9));
+            if(!colon&&clock.mid(i*3,3)!=raw.mid(i*3,3))return 45;
+            if(colon&&raw.mid(i*3,3)!=QByteArray(3,0))return 46;
+        }
+    }
+    p.info.active=false;
+    std::puts("PASS: all glyph pixels exist on real honeycomb rows; scrolling strokes match physical stencils; info digits match the actual 12:34 clock pixel-for-pixel in BOTH original fonts (colon excluded).");
+    std::puts("PASS: shared autonomous information renderer, scrolling, OLD color and night foreground.");
     std::printf("PASS: single spatial Ocean gradient; largest neighbouring-channel step=%d.\n",largestNeighbourStep);
     std::printf("PASS: smooth shared gradient at elapsed time (frozen=%d, max RGB step=%d); staggered physical coordinates retained.\n",frozen,maxStep);
     std::puts("PASS: native firmware renderer works offline on PC for all fonts/backgrounds/palettes; deterministic output.");

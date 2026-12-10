@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include "gradient.h"
+#include "feedcodec.h"
 
 enum FontStyle : uint8_t { FS_NONE = 0, FS_DIAG = 1, FS_4X5 = 2 };   // шрифт часов
 enum BgMode    : uint8_t { BG_NONE = 0, BG_GRADIENT = 1, BG_NOISE = 2, BG_SOLID = 3, BG_DRAW = 4 };
@@ -39,6 +40,14 @@ struct Settings {
   bool     showIp = true;
   char     ssid[33] = "";
   char     pass[65] = "";
+  char     apPass[64] = ""; // independent WPA2 password for BallClock; empty preserves legacy open AP
+  // External requests stay off until the user configures home Wi-Fi and opts in.
+  bool netData=false,netAutoTZ=false,feedNight=false,feedStale=false,coinRub=false;
+  char location[32]="",place[65]="";
+  char fiat0[4]="USD",fiat1[4]="EUR",fiat2[4]="CNY";
+  char coin0[6]="BTC",coin1[6]="ETH",coin2[6]="SOL";
+  uint16_t weatherMin=15,fxMin=240,cryptoMin=10;
+  char feedRules[FEED_RULE_BYTES+1]=FEED_DEFAULT_RULES_TEXT;
 };
 extern Settings S;
 

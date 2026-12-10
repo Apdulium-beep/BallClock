@@ -1,11 +1,12 @@
 # История Android APK
 
-Все APK взяты из сохранённых готовых сборок. Дубликаты одного файла с разными именами не размножаются.
-Подпись всех девяти версий проверена, сертификат один и тот же:
+APK 1.0–1.8 взяты из сохранённых исторических сборок; 2.0 — новая сборка.
+Подпись опубликованных версий проверена, сертификат один и тот же:
 `35b526716f9acb1fc798e3ff9f1e7562fb50f2f7379524f3285c6e89f8fe41c7`.
 
 | Версия | Релиз | Изменения |
 |---|---|---|
+| **2.0** | [APK, прошивка, Qt и SHA256](https://github.com/Apdulium-beep/BallClock/releases/tag/v2.0) | WPA2-пароль точки через приложение, защищённое автоподключение Android, восстановление через USB; также автономные интернет-экраны и обновлённый Qt. Для пароля нужна прошивка 2.0. |
 | 1.0 | [APK и SHA256](https://github.com/Apdulium-beep/BallClock/releases/tag/android-v1.0) | Начальная сохранённая версия Android-контроллера. |
 | 1.1 | [APK и SHA256](https://github.com/Apdulium-beep/BallClock/releases/tag/android-v1.1) | Обновление Android-панели и предпросмотра циферблата. |
 | 1.2 | [APK и SHA256](https://github.com/Apdulium-beep/BallClock/releases/tag/android-v1.2) | Адаптивная панель для телефона/планшета и подсвеченные переключатели. |
@@ -18,6 +19,7 @@
 
 ## Контрольные суммы
 
+- `BallClock-2.0.apk`: `55f50eec9fabab1617e068e4fe24609f5e9a5170dfe4c947ccdad4c5546abaf1`
 - `BallClock-1.0.apk`: `5f9fdbc79ce91bb4d1db5336b34fbd1d969f4c7927b290a3720af896805fdf52`
 - `BallClock-1.1.apk`: `18038c41c9fcc4ed5efa6b1887c0a2c3a207fa0486a87b77bf6400187210e7fe`
 - `BallClock-1.2.apk`: `dc9ed3980eac3ee544e152e1f6ac5669c7fa7af7224d043bb2cbdde73b1a41f3`

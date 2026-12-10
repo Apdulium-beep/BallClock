@@ -7,6 +7,7 @@
 #include <QSpinBox>
 #include <QSlider>
 #include <QTemporaryDir>
+#include "feededitor.h"
 
 class WifiUiTest {
 public:
@@ -18,6 +19,30 @@ public:
         if(window.m_clock!=window.m_wifi || !window.m_ports->isHidden() || window.m_networkAddress->isHidden()) return 2;
         window.m_connect->click();
         if(!waitFor([&]() { return window.m_clock->isReady() && !window.m_clock->isBusy(); })) return 3;
+        auto *networks=window.findChild<QComboBox*>("wifiNetworks");auto *scan=window.findChild<QPushButton*>("scanWifiNetworks");
+        if(!networks||!networks->isEditable()||networks->currentText()!="Saved home"||!scan||!scan->isEnabled())return 17;
+        scan->click();if(!waitFor([&]{return server.wifiScans==1&&!server.wifiScanRunning&&!window.m_wifiScanning&&networks->count()==3&&!window.m_clock->isBusy();},5000))return 18;
+        if(server.framesDuringScan)return 23;
+        if(networks->currentText()!="Saved home"||window.m_dirty.contains("ssid")||server.wifiConnects||!server.receivedPassword.isEmpty()||server.settings.value("apOnly").toInt()!=1)return 19;
+        networks->setCurrentIndex(networks->findText("12345"));QMetaObject::invokeMethod(networks,"textActivated",Qt::DirectConnection,Q_ARG(QString,QString("12345")));
+        if(!window.m_desired.value("ssid").isString()||window.m_desired.value("ssid").toString()!="12345")return 20;
+        if(!waitFor([&]{return server.settings.value("ssid").toString()=="12345"&&!window.m_clock->isBusy()&&window.m_dirty.isEmpty();},5000))return 21;
+        networks->setCurrentIndex(networks->findText("Дом + & = 2.4"));QMetaObject::invokeMethod(networks,"textActivated",Qt::DirectConnection,Q_ARG(QString,QString("Дом + & = 2.4")));
+        if(!waitFor([&]{return server.settings.value("ssid").toString()=="Дом + & = 2.4"&&!window.m_clock->isBusy()&&window.m_dirty.isEmpty();},5000))return 22;
+        std::puts("PASS: actual desktop SSID dropdown scans through the clock, preserves draft/current network and password, keeps numeric/Unicode SSIDs as exact strings and never auto-connects.");
+        server.feeds=QJsonObject{{"version",1},{"busy",-1},{"status","ready"}};
+        if(!waitFor([&]{return window.m_feeds.value("version").toInt()==1&&!window.m_clock->isBusy();}))return 24;
+        bool searchPassed=false;
+        QTimer::singleShot(0,[&]{auto *dialog=dynamic_cast<FeedEditor*>(QApplication::activeModalWidget());if(!dialog)return;
+            auto *query=dialog->findChild<QLineEdit*>("cityQuery");auto *button=dialog->findChild<QPushButton*>("citySearch");auto *message=dialog->findChild<QLabel*>("citySearchStatus");
+            query->setText(" ");button->click();if(!server.cityQuery.isEmpty()||!button->isEnabled()){dialog->reject();return;}
+            query->setText(QString(33,QChar(0x044f)));button->click();if(!server.cityQuery.isEmpty()||!button->isEnabled()){dialog->reject();return;}
+            window.m_lastState.invalidate();query->setText("  Красноярск  ");button->click();
+            if(button->isEnabled()){dialog->reject();return;}
+            searchPassed=waitFor([&]{return server.cityQuery=="Красноярск"&&button->isEnabled()&&message->text().contains("Найдено городов: 1");},6000);dialog->reject();
+        });
+        window.editInternet();if(!searchPassed||window.m_feedEditing||!window.m_feedCommands.isEmpty())return 25;
+        std::puts("PASS: actual modal city search validates empty/UTF-8 input, sends Unicode query ahead of overdue state polls, receives results and releases button.");
         auto *brightnessSlider=window.findChild<QSlider *>("brightSlider");
         if(!brightnessSlider || brightnessSlider->minimum()!=0 || brightnessSlider->maximum()!=255) return 14;
         brightnessSlider->setValue(121);

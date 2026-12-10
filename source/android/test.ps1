@@ -25,6 +25,8 @@ Run 'node.exe' @((Join-Path $root 'source\qt_app\tests\phone_page_test.js'),(Joi
 Run 'node.exe' @((Join-Path $PSScriptRoot 'tests\preview_transport_test.cjs'))
 Run 'node.exe' @((Join-Path $PSScriptRoot 'tests\color_gradient_test.cjs'))
 Run 'node.exe' @((Join-Path $PSScriptRoot 'tests\drawing_test.cjs'))
+Run 'node.exe' @((Join-Path $PSScriptRoot 'tests\feeds_test.cjs'))
+Run 'node.exe' @((Join-Path $PSScriptRoot 'tests\wifi_scan_test.cjs'))
 $dump = Join-Path $work 'geometry-dump.exe'
 Run 'C:\Qt\Tools\mingw1310_64\bin\g++.exe' @('-std=c++17','-static','-I',(Join-Path $root 'firmware\src'),
     (Join-Path $root 'firmware\src\geometry.cpp'),(Join-Path $PSScriptRoot 'tests\geometry_dump.cpp'),'-o',$dump)

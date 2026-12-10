@@ -14,6 +14,8 @@
   PlatformIO-платформа закреплена в `firmware/platformio.ini`.
 - Adafruit NeoPixel 1.15.5 — закреплённая зависимость PlatformIO;
   [исходники и лицензия](https://github.com/adafruit/Adafruit_NeoPixel/tree/1.15.5).
+- ArduinoJson 6.21.5: MIT, [текст](licenses/ArduinoJson-MIT.txt),
+  [исходники](https://github.com/bblanchon/ArduinoJson/tree/v6.21.5).
 - Qt 6.11.2: динамически подключённые Core, Gui, Widgets, Network, Svg и плагины.
   [Уведомление и ссылки на исходники](licenses/Qt-NOTICE.txt),
   [лицензионные тексты](licenses/Qt/). Совместимые Qt DLL можно заменить;

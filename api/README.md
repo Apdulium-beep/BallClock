@@ -1,6 +1,54 @@
 # BallClock HTTP API v1
 
-The desktop and a future Android/iOS client can use the same API. It is
+### BallClock AP password (2.0)
+
+POST `/api/v1/wifi/ap/password`, with the usual client/origin/lease checks,
+accepts exactly one form field `password`. Use 8–63 printable ASCII characters;
+an explicitly present empty value removes protection. Leading/trailing spaces
+are significant. Missing fields, controls, NUL and non-ASCII are rejected.
+This password is independent of router `pass`. Require `saved:true`; the clock
+saves atomically before scheduling an AP-only reconfiguration 750 ms later,
+or after an active scan finishes. STA/router credentials are not changed.
+Clients on BallClock must reconnect using the new password. A lost response
+does not prove failure: try the new password or recover over USB.
+
+USB equivalent: `ap_password <password>` (empty suffix explicitly removes).
+Values are redacted in Qt diagnostics and excluded from state/profile JSON.
+`t.apPasswordSupported=1`, `t.apSecured` is the saved setting and
+`t.apActiveSecured` describes the currently applied AP protection.
+The internal write-only setting is `apPass`; applications should prefer the
+atomic dedicated endpoint. Existing files without `apPass` keep the open AP.
+Normal polling, visual edits, router connects and scans never reset its password.
+
+WPA2 protects association to the AP, NOT HTTP administration on the router LAN.
+HTTP and client IDs are still not authentication/encryption. Provision only
+over a trusted connection (USB is available for recovery); never port-forward.
+
+### Available Wi-Fi networks (1.9.1)
+
+POST `/api/v1/wifi/scan` (normal client/origin/lease checks) or USB `wifi_scan`
+starts an asynchronous 2.4 GHz scan. Read `state.scan` or GET `/api/scan` until
+`scanning=0`; `nets` contains at most 20 distinct SSIDs, strongest signal first.
+The first legacy GET `/api/scan` can also start a lookup. Further refreshes use
+POST. A ten-second start cooldown bounds scan frequency. The direct BallClock AP
+stays active; STA is temporarily enabled for scanning and restored afterwards.
+Refreshing never changes saved credentials. Choosing an SSID does not apply the
+network mode, send a password or connect to a router; the PC stages/autosaves the
+SSID like other settings. Hidden networks remain available through manual entry.
+
+### Autonomous feeds (1.9)
+
+State adds `feeds`: version, status, active screen, availability/stale bitmasks,
+18 formatted values (null means missing), four source statuses with fetched UTC,
+age/error/CBR date, city search results and TLS diagnostics. Screen order and
+settings are documented in [`../INTERNET.md`](../INTERNET.md).
+POST `/api/v1/feeds/refresh`, `/api/v1/feeds/search` (`q`) and
+`/api/v1/feeds/show` (`id=0..17`) use the existing client/lease/origin checks.
+Actions are queued and do not block the HTTP response for provider lookup.
+USB equivalents: `feed refresh`, `feed search <city>`, `feed show <id>`.
+The clock makes verified HTTPS requests; phones/PCs only configure and preview.
+
+The desktop and Android client use the same API. It is
 independent of Qt and the USB protocol. OpenAPI: [`openapi.yaml`](openapi.yaml).
 
 Background modes: `bmode=0` off, `1` gradient, `2` noise, `3` solid.

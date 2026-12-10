@@ -14,6 +14,10 @@ class QTextEdit;
 class QVBoxLayout;
 class QCloseEvent;
 class QLineEdit;
+class QTabWidget;
+class QBoxLayout;
+class QScrollArea;
+class QResizeEvent;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -22,6 +26,7 @@ public:
     ~MainWindow() override;
 protected:
     void closeEvent(QCloseEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 private:
     friend class SettingsUiTest;
     friend class UsbLiveTest;
@@ -40,6 +45,15 @@ private:
     void updateGradientChoices();
     void editGradient(bool existing);
     void editDrawing();
+    void editInternet();
+    void editApPassword();
+    bool m_apPasswordApplying=false;
+    void updateResponsiveLayout();
+    QTabWidget *m_tabs=nullptr;
+    QBoxLayout *m_workspaceLayout=nullptr,*m_sidebarLayout=nullptr;
+    QScrollArea *m_sidebarScroll=nullptr;
+    QVBoxLayout *m_pageLayouts[6]={};
+    QLabel *m_connectionBadge=nullptr,*m_feedSummary=nullptr;
     UsbClock *m_usb;
     WifiClock *m_wifi;
     ClockTransport *m_clock;
@@ -50,7 +64,10 @@ private:
     QPushButton *m_connect;
     QPushButton *m_apply;
     QLabel *m_status;
-    QLabel *m_info;
+    QLabel *m_info=nullptr;
+    QLabel *m_scanStatus;
+    QPushButton *m_scanButton;
+    bool m_scanRequested=false,m_scanSending=false,m_wifiScanning=false;
     QTextEdit *m_log;
     QWidget *m_controls;
     QMap<QString, QWidget *> m_fields;
@@ -59,6 +76,9 @@ private:
     QJsonObject m_art;
     QMap<int,QByteArray> m_artScenes;
     bool m_artEditing=false;
+    bool m_feedEditing=false;
+    QJsonObject m_feeds;
+    QStringList m_feedCommands;
     QJsonObject m_desired, m_telemetry;
     QMap<QString, QString> m_sent;
     QByteArray m_raw, m_shown;

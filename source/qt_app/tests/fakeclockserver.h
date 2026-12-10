@@ -4,6 +4,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QUrlQuery>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -18,11 +19,15 @@ static bool waitFor(const std::function<bool()> &test,int milliseconds=3000) {
 
 class FakeClock : public QTcpServer {
 public:
-    QJsonObject settings{{"font",1},{"bright",100},{"apOnly",1}};
+    QJsonObject settings{{"font",1},{"bright",100},{"apOnly",1},{"ssid","Saved home"}};
     QByteArray receivedRgb;
     QString receivedPassword,client;
+    QString receivedApPassword;int apPasswordChanges=0;bool apSaveFailed=false;
     QString artName,artData;int artSlot=-1,artDeletes=0;
     int saves=0,states=0,redirected=0,wifiConnects=0;
+    int wifiScans=0;
+    QString cityQuery;QJsonObject feeds;
+    bool wifiScanRunning=false;int framesDuringScan=0;
     bool failSave=false,wrongDevice=false,redirect=false;
     FakeClock() {
         connect(this,&QTcpServer::newConnection,this,[this]() {
@@ -52,13 +57,24 @@ public:
         QJsonObject response{{"ok",true}}; int status=200;QByteArray extra;
         if(path=="/api/v1/state") {
             ++states;
-            response=QJsonObject{{"device",wrongDevice?"router":"ballclock"},{"api_version",1},{"protocol",3},{"s",settings},{"t",QJsonObject{}}};
+             response=QJsonObject{{"device",wrongDevice?"router":"ballclock"},{"api_version",1},{"protocol",3},{"s",settings},{"t",QJsonObject{}},{"scan",QJsonObject{{"supported",1},{"scanning",wifiScanRunning?1:0},{"nets",wifiScans?QJsonArray{"Дом + & = 2.4","12345","Other"}:QJsonArray{}}}}};
+             if(!feeds.isEmpty())response.insert("feeds",feeds);
             if(redirect) { status=302;extra="Location: /redirected\r\n"; }
+        } else if(path=="/api/v1/feeds/search") {
+            cityQuery=form.queryItemValue("q",QUrl::FullyDecoded);
+            feeds.insert("searchId",feeds.value("searchId").toInt()+1);
+            feeds.insert("busy",3);feeds.insert("cities",QJsonArray{});feeds.insert("sources",QJsonArray{QJsonObject{},QJsonObject{},QJsonObject{},QJsonObject{{"error","loading"},{"ok",false}}});
+            QTimer::singleShot(600,this,[this]{feeds.insert("busy",-1);feeds.insert("sources",QJsonArray{QJsonObject{},QJsonObject{},QJsonObject{},QJsonObject{{"ok",true},{"error",""}}});feeds.insert("cities",QJsonArray{QJsonObject{{"name","Красноярск RU"},{"location","56.0184,92.8672"}}});});
         } else if(path=="/api/v1/settings") {
             for(const auto &f:form.queryItems(QUrl::FullyDecoded)) {
                 if(f.first=="pass") receivedPassword=f.second;
+                else if(f.first=="ssid"||f.first=="ntp")settings.insert(f.first,f.second);
                 else settings.insert(f.first,f.second.toInt());
             }
+        } else if(path=="/api/v1/wifi/ap/password") {
+            if(apSaveFailed){status=500;response=QJsonObject{{"ok",false},{"error","save_failed"}};}
+            else{receivedApPassword=form.queryItemValue("password",QUrl::FullyDecoded);++apPasswordChanges;response.insert("saved",true);}
+        } else if(path=="/api/v1/wifi/scan") {++wifiScans;wifiScanRunning=true;QTimer::singleShot(600,this,[this]{wifiScanRunning=false;});
         } else if(path=="/api/v1/save") {
             if(failSave) { status=500; response=QJsonObject{{"ok",false},{"error","save_failed"}}; }
             else { ++saves;response.insert("saved",true); }
@@ -67,6 +83,8 @@ public:
         } else if(path=="/api/v1/art/delete") {
             ++artDeletes;response.insert("saved",true);
         } else if(path=="/api/v1/frame") {
+            if(start.value(0)=="GET")response.insert("rgb",QString(768,'0'));
+            if(wifiScanRunning)++framesDuringScan;
             receivedRgb=QByteArray::fromHex(form.queryItemValue("rgb").toLatin1());
             response.insert("displayed",receivedRgb.size()==384);
         } else if(path=="/api/v1/stop" || path=="/api/v1/time" || path=="/api/v1/wifi/connect") {

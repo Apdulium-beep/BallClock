@@ -1,7 +1,7 @@
 param([string]$SdkRoot = $env:ANDROID_SDK_ROOT)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-if (-not $SdkRoot) { $SdkRoot = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
+if (-not $SdkRoot) { $SdkRoot = 'C:\Users\apdulium\AppData\Local\Temp\opencode\ballclock-android-sdk' }
 function Invoke-Tool([string]$Executable, [string[]]$Arguments) {
     & $Executable @Arguments
     if ($LASTEXITCODE -ne 0) { throw ('Tool failed: ' + $Executable) }

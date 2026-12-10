@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: BallClock Local Control API
-  version: 1.0.0
+  version: 2.0.0
   description: >-
     USB remains available. HTTP is intended for a trusted private LAN only;
     no TLS or user authentication is provided. Client IDs coordinate streams,
@@ -67,12 +67,30 @@ components:
         night: {type: integer, enum: [0, 1]}
         ncolor: {type: string, pattern: '^[a-fA-F0-9]{6}$'}
         nthr: {type: integer, minimum: 0, maximum: 1023}
-        gmt: {type: integer, minimum: -720, maximum: 840}
+        gmt: {type: integer, minimum: -720, maximum: 840, multipleOf: 15}
         ntp: {type: string, maxLength: 39}
         showIp: {type: integer, enum: [0, 1]}
         apOnly: {type: integer, enum: [0, 1], default: 1, description: '1: direct BallClock AP; 0: router plus persistent BallClock AP. Apply via /wifi/connect or reboot.'}
         ssid: {type: string, maxLength: 32}
         pass: {type: string, maxLength: 64, writeOnly: true}
+        apPass: {type: string, writeOnly: true, pattern: '^([ -~]{8,63})?$', description: 'Independent BallClock AP password; empty is open. Prefer dedicated atomic /wifi/ap/password endpoint.'}
+        netData: {type: integer, enum: [0, 1], default: 0}
+        netAutoTZ: {type: integer, enum: [0, 1], default: 0}
+        feedNight: {type: integer, enum: [0, 1], default: 0}
+        feedStale: {type: integer, enum: [0, 1], default: 0}
+        coinRub: {type: integer, enum: [0, 1], default: 0}
+        location: {type: string, maxLength: 31, description: 'Empty or decimal latitude,longitude; latitude -90..90, longitude -180..180'}
+        place: {type: string, maxLength: 64, description: 'Display label, at most 64 UTF-8 bytes'}
+        fiat0: {type: string, pattern: '^[A-Z]{3}$', default: USD}
+        fiat1: {type: string, pattern: '^[A-Z]{3}$', default: EUR}
+        fiat2: {type: string, pattern: '^[A-Z]{3}$', default: CNY}
+        coin0: {type: string, enum: [BTC, ETH, SOL, LTC, XRP, DOGE, ADA, DOT, AVAX, LINK, BCH], default: BTC}
+        coin1: {type: string, enum: [BTC, ETH, SOL, LTC, XRP, DOGE, ADA, DOT, AVAX, LINK, BCH], default: ETH}
+        coin2: {type: string, enum: [BTC, ETH, SOL, LTC, XRP, DOGE, ADA, DOT, AVAX, LINK, BCH], default: SOL}
+        weatherMin: {type: integer, minimum: 5, maximum: 1440, default: 15}
+        fxMin: {type: integer, minimum: 60, maximum: 1440, default: 240}
+        cryptoMin: {type: integer, minimum: 5, maximum: 1440, default: 10}
+        feedRules: {type: string, pattern: '^([01][0-9a-fA-F]{5}){18}$', description: '18 records: enabled(1), interval minutes(3 hex, 1..1440), duration seconds(2 hex, 3..60). All disabled by default.'}
   responses:
     Result:
       description: Result; persistence is confirmed only by saved=true.
@@ -85,6 +103,78 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Result'}
 paths:
+  /api/v1/wifi/ap/password:
+    post:
+      summary: Atomically save independent BallClock WPA2 password, then reconfigure AP after the reply
+      description: '8..63 printable ASCII characters, or an explicitly present empty password to remove protection. Significant whitespace is preserved. STA/router credentials are unchanged. Clients on the AP must reconnect. State exposes only supported/secured flags, never the secret.'
+      parameters:
+        - {$ref: '#/components/parameters/Client'}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              properties:
+                password: {type: string, writeOnly: true, pattern: '^([ -~]{8,63})?$'}
+      responses:
+        '200': {$ref: '#/components/responses/Result'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  /api/v1/wifi/scan:
+    post:
+      summary: Scan nearby 2.4 GHz networks asynchronously without changing saved credentials
+      description: 'Keeps BallClock AP active. Results appear in state.scan or GET /api/scan; duplicate SSIDs are merged and strongest signals come first. At most one new scan per ten seconds.'
+      parameters:
+        - {$ref: '#/components/parameters/Client'}
+      responses:
+        '200': {$ref: '#/components/responses/Result'}
+        '429': {$ref: '#/components/responses/Error'}
+  /api/v1/feeds/search:
+    post:
+      summary: Queue explicit Open-Meteo city search on the clock
+      parameters:
+        - {$ref: '#/components/parameters/Client'}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [q]
+              properties:
+                q: {type: string, minLength: 2, maxLength: 64}
+      responses:
+        '200': {$ref: '#/components/responses/Result'}
+        '400': {$ref: '#/components/responses/Error'}
+  /api/v1/feeds/show:
+    post:
+      summary: Show an available screen for ten seconds
+      parameters:
+        - {$ref: '#/components/parameters/Client'}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: {type: integer, minimum: 0, maximum: 17}
+      responses:
+        '200': {$ref: '#/components/responses/Result'}
+        '400': {$ref: '#/components/responses/Error'}
+  /api/v1/feeds/refresh:
+    post:
+      summary: Queue provider refresh, at most once per minute per provider
+      parameters:
+        - {$ref: '#/components/parameters/Client'}
+      responses:
+        '200': {$ref: '#/components/responses/Result'}
   /api/v1/info:
     get:
       responses:
@@ -103,6 +193,14 @@ paths:
                   device: {type: string, enum: [ballclock]}
                   api_version: {type: integer, enum: [1]}
                   protocol: {type: integer}
+                  scan:
+                    type: object
+                    properties:
+                      supported: {type: integer, enum: [1]}
+                      scanning: {type: integer, enum: [0, 1]}
+                      error: {type: string}
+                      nets: {type: array, maxItems: 20, items: {type: string, maxLength: 32}}
+                  feeds: {type: object, description: 'Autonomous source cache/status, 18 values, availability/stale bitmasks, search results and TLS diagnostics; see INTERNET.md.'}
                   s: {$ref: '#/components/schemas/Settings'}
                   art:
                     type: object

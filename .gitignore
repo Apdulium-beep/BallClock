@@ -2,6 +2,7 @@
 /backups/
 /logs/
 /publish/
+/releases/
 **/android-signing/
 *.p12
 *.pfx

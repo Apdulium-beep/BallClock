@@ -52,7 +52,7 @@ void WifiClock::send(const QStringList &commands) {
     if(isBusy()) { emit failure("Дождитесь завершения текущего запроса Wi-Fi."); return; }
     for(const auto &c:commands) {
         if(c.contains('\r') || c.contains('\n') || !(c=="state" || c=="?" || c=="save" || c=="stop" ||
-           c=="wifi_connect" || c.startsWith("art put ") || c.startsWith("art delete ") || c.startsWith("set ") || c.startsWith("time "))) {
+           c=="wifi_connect" || c=="wifi_scan" || c=="frame" || c=="feed refresh" || c.startsWith("ap_password ") || c.startsWith("feed search ") || c.startsWith("feed show ") || c.startsWith("art put ") || c.startsWith("art delete ") || c.startsWith("set ") || c.startsWith("time "))) {
             emit failure("Неподдерживаемая команда Wi-Fi."); return;
         }
     }
@@ -71,6 +71,12 @@ void WifiClock::next() {
     if(m_queue.isEmpty() || m_reply || !m_open) return;
     m_pending=m_queue.dequeue();
     if(m_pending=="state" || m_pending=="?") request("/api/v1/state");
+    else if(m_pending=="frame")request("/api/v1/frame");
+    else if(m_pending=="wifi_scan")request("/api/v1/wifi/scan",{},true);
+    else if(m_pending.startsWith("ap_password "))request("/api/v1/wifi/ap/password",form({{"password",m_pending.mid(12)}}),true);
+    else if(m_pending=="feed refresh")request("/api/v1/feeds/refresh",{},true);
+    else if(m_pending.startsWith("feed search "))request("/api/v1/feeds/search",form({{"q",m_pending.mid(12)}}),true);
+    else if(m_pending.startsWith("feed show "))request("/api/v1/feeds/show",form({{"id",m_pending.mid(10)}}),true);
     else if(m_pending.startsWith("art put ")) {
         const int space=m_pending.indexOf(' ',8),bar=m_pending.indexOf('|',space+1);
         if(space<0||bar<0){fail("Неверная картина",false);return;}
@@ -92,7 +98,7 @@ void WifiClock::next() {
 void WifiClock::request(const QString &path,const QByteArray &body,bool post) {
     QUrl url=m_base; url.setPath(path);
     QNetworkRequest request(url);
-    request.setTransferTimeout(5000);
+    request.setTransferTimeout(12000); // A verified TLS handshake may be in progress on the ESP8266.
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
     request.setRawHeader("X-BallClock-Client",m_client.toUtf8());
     if(post) request.setHeader(QNetworkRequest::ContentTypeHeader,"application/x-www-form-urlencoded");
@@ -125,8 +131,11 @@ void WifiClock::finished(QNetworkReply *reply) {
         const bool wasReady=m_ready; m_ready=true;
         if(!wasReady) emit readyChanged(true);
         emit stateReceived(json);
+    } else if(command=="frame") {
+        const QByteArray hex=json.value("rgb").toString().toLatin1();bool valid=hex.size()==768;for(char c:hex)valid&=(c>='0'&&c<='9')||(c>='a'&&c<='f')||(c>='A'&&c<='F');
+        if(!valid){fail("Некорректный кадр часов.",false);return;}emit frameReceived(QByteArray::fromHex(hex));
     } else {
-        const bool requiresSave=command.startsWith("art ") || command=="save" || command=="stop" || command=="wifi_connect";
+        const bool requiresSave=command.startsWith("ap_password ") || command.startsWith("art ") || command=="save" || command=="stop" || command=="wifi_connect";
         if(!doc.isObject() || !json.value("ok").toBool() || (command=="pixels" && !json.value("displayed").toBool()) ||
            (requiresSave && !json.value("saved").toBool())) {
             fail("Часы не подтвердили запрос Wi-Fi.",false); return;

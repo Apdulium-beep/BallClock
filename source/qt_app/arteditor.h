@@ -17,6 +17,7 @@
 #include <functional>
 #include "artcodec.h"
 #include "geometry.h"
+#include "apptheme.h"
 
 class ArtCanvas:public QWidget {
 public:
@@ -39,7 +40,7 @@ public:
         canvas=new ArtCanvas;canvas->setObjectName("artCanvas");if(artDataValid(data.constData()))artDecode(data.constData(),canvas->pixels);layout->addWidget(canvas,1);
         auto *row=new QHBoxLayout;tool=new QComboBox;tool->addItems({"Выделение шариков","Кисть","Пипетка"});row->addWidget(tool);auto *all=new QPushButton("Выделить всё");auto *none=new QPushButton("Снять выделение");row->addWidget(all);row->addWidget(none);layout->addLayout(row);
         effect=new QComboBox;effect->addItems({"Выключен","Постоянный цвет","Плавное переливание 4 цветов","Мигание 4 цветов"});effect->setCurrentIndex(1);brush.effect=1;brush.rgb[0]=255;brush.rgb[6]=255;layout->addWidget(effect);
-        auto *colorRow=new QHBoxLayout;for(int i=0;i<4;++i){colors[i]=new QPushButton(QString("Цвет %1").arg(i+1));colorRow->addWidget(colors[i]);connect(colors[i],&QPushButton::clicked,this,[this,i]{auto *p=brush.rgb+i*3;const QColor picked=QColorDialog::getColor(QColor(p[0],p[1],p[2]),this);if(!picked.isValid())return;p[0]=picked.red();p[1]=picked.green();p[2]=picked.blue();refreshBrush();});}layout->addLayout(colorRow);
+        auto *colorRow=new QHBoxLayout;for(int i=0;i<4;++i){colors[i]=new QPushButton(QString("Цвет %1").arg(i+1));colorRow->addWidget(colors[i]);connect(colors[i],&QPushButton::clicked,this,[this,i]{auto *p=brush.rgb+i*3;const QColor picked=QColorDialog::getColor(QColor(p[0],p[1],p[2]),this,"Цвет шарика",QColorDialog::DontUseNativeDialog);if(!picked.isValid())return;p[0]=picked.red();p[1]=picked.green();p[2]=picked.blue();refreshBrush();});}layout->addLayout(colorRow);
         auto *speedLabel=new QLabel;period=new QSlider(Qt::Horizontal);period->setRange(1,255);period->setValue(20);layout->addWidget(speedLabel);layout->addWidget(period);
         auto *phaseLabel=new QLabel;phase=new QSlider(Qt::Horizontal);phase->setRange(0,255);layout->addWidget(phaseLabel);layout->addWidget(phase);
         connect(period,&QSlider::valueChanged,this,[this,speedLabel](int v){brush.period=v;speedLabel->setText(QString("Полный цикл: %1 с").arg(v/10.0,0,'f',1));});period->valueChanged(20);
@@ -52,6 +53,6 @@ public:
         canvas->clicked=[this](int i){if(tool->currentIndex()==1)canvas->pixels[i]=brush;else if(tool->currentIndex()==2){brush=canvas->pixels[i];effect->setCurrentIndex(brush.effect);period->setValue(qMax(1,int(brush.period)));phase->setValue(brush.phase);refreshBrush();}else canvas->selected.insert(i);info->setText(QString("Шарик %1 · выделено %2. До сохранения часы не меняются.").arg(i+1).arg(canvas->selected.size()));};
         auto *buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel);layout->addWidget(buttons);connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);connect(buttons,&QDialogButtonBox::accepted,this,[this]{if(!artNameValid(name->text().trimmed().toUtf8().constData())){info->setText("Введите имя: до 64 байт UTF-8, без | и управляющих символов.");return;}accept();});refreshBrush();
     }
-    void refreshBrush(){for(int i=0;i<4;++i){auto *p=brush.rgb+i*3;colors[i]->setStyleSheet("background:"+QColor(p[0],p[1],p[2]).name());colors[i]->setEnabled(brush.effect>=2||i==0);}}
+    void refreshBrush(){for(int i=0;i<4;++i){auto *p=brush.rgb+i*3;colors[i]->setStyleSheet(colorChipStyle(QColor(p[0],p[1],p[2])));colors[i]->setEnabled(brush.effect>=2||i==0);}}
     QByteArray encoded()const{QByteArray out(ART_DATA+1,0);artEncode(canvas->pixels,out.data());out.resize(ART_DATA);return out;}
 };

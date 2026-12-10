@@ -1,6 +1,7 @@
 #include "settings.h"
 #include <LittleFS.h>
 #include <errno.h>
+#include "timezones.h"
 
 Settings S;
 static bool dirty = false;
@@ -8,11 +9,12 @@ static uint32_t dirtyAt = 0;
 static const char* PATH = "/settings.txt";
 static const uint8_t FILE_VER = 2;   // версия формата файла: 2 = нумерация шрифтов 0/1/2
 static uint8_t fileVer = 0;
+static bool readingSettings=false;
 
 namespace {
 // ---- Таблица настроек: единственное место, где описана каждая настройка ----
 // Чтобы добавить настройку: поле в struct Settings + одна строка здесь.
-enum Kind : uint8_t { K_U8, K_U16, K_I16, K_BOOL, K_COLOR, K_STR, K_GRAD };
+enum Kind : uint8_t { K_U8, K_U16, K_I16, K_BOOL, K_COLOR, K_STR, K_GRAD, K_RULES, K_LOCATION, K_CURRENCY, K_COIN };
 struct Field {
   const char* key;    // имя в JSON, в файле и в запросах
   Kind        kind;
@@ -65,6 +67,24 @@ const Field FIELDS[] = {
   {"showIp",  K_BOOL,  &S.showIp,  0, 0,    0, false},
   {"ssid",    K_STR,   S.ssid,     0, 0, sizeof(S.ssid), false},
   {"pass",    K_STR,   S.pass,     0, 0, sizeof(S.pass), true},
+  {"apPass",  K_STR,   S.apPass,   0, 0, sizeof(S.apPass), true},
+  {"netData",K_BOOL,&S.netData,0,0,0,false},
+  {"netAutoTZ",K_BOOL,&S.netAutoTZ,0,0,0,false},
+  {"feedNight",K_BOOL,&S.feedNight,0,0,0,false},
+  {"feedStale",K_BOOL,&S.feedStale,0,0,0,false},
+  {"coinRub",K_BOOL,&S.coinRub,0,0,0,false},
+  {"location",K_LOCATION,S.location,0,0,sizeof(S.location),false},
+  {"place",K_STR,S.place,0,0,sizeof(S.place),false},
+  {"fiat0",K_CURRENCY,S.fiat0,0,0,sizeof(S.fiat0),false},
+  {"fiat1",K_CURRENCY,S.fiat1,0,0,sizeof(S.fiat1),false},
+  {"fiat2",K_CURRENCY,S.fiat2,0,0,sizeof(S.fiat2),false},
+  {"coin0",K_COIN,S.coin0,0,0,sizeof(S.coin0),false},
+  {"coin1",K_COIN,S.coin1,0,0,sizeof(S.coin1),false},
+  {"coin2",K_COIN,S.coin2,0,0,sizeof(S.coin2),false},
+  {"weatherMin",K_U16,&S.weatherMin,5,1440,0,false},
+  {"fxMin",K_U16,&S.fxMin,60,1440,0,false},
+  {"cryptoMin",K_U16,&S.cryptoMin,5,1440,0,false},
+  {"feedRules",K_RULES,S.feedRules,0,0,sizeof(S.feedRules),false},
 };
 
 String hexStr(uint32_t c) { char b[8]; snprintf(b, sizeof(b), "%06x", (unsigned)(c & 0xFFFFFF)); return b; }
@@ -77,7 +97,7 @@ void store(const Field& f, const String& v) {
     case K_I16:   *(int16_t*)f.ptr  = n; break;
     case K_BOOL:  *(bool*)f.ptr     = v.toInt() != 0; break;
     case K_COLOR: *(uint32_t*)f.ptr = strtoul(v.c_str(), nullptr, 16) & 0xFFFFFF; break;
-    case K_STR: case K_GRAD: strlcpy((char*)f.ptr, v.c_str(), f.size); break;
+    case K_STR: case K_GRAD: case K_RULES: case K_LOCATION: case K_CURRENCY: case K_COIN: strlcpy((char*)f.ptr, v.c_str(), f.size); break;
   }
 }
 
@@ -107,7 +127,9 @@ bool settingsSet(const String& k, const String& v) {
   if (k == "ver") { fileVer = v.toInt(); return true; }
   for (const Field& f : FIELDS) {
     if (k == f.key) {
+      if(k=="apPass"&&!settingsValidate(k,v))return false;
       if(f.kind==K_GRAD && (v.length()!=strlen(v.c_str()) || !gradientValid(v.c_str())))return false;
+      if((f.kind==K_RULES||f.kind==K_LOCATION||f.kind==K_CURRENCY||f.kind==K_COIN||(k=="gmt"&&!readingSettings))&&!settingsValidate(k,v))return false;
       store(f, v); dirty = true; dirtyAt = millis(); return true;
     }
   }
@@ -117,6 +139,16 @@ bool settingsSet(const String& k, const String& v) {
 bool settingsValidate(const String& k,const String& v) {
   for(const Field& f:FIELDS) {
     if(k!=f.key) continue;
+    if(k=="apPass"){
+      if(v.length()!=strlen(v.c_str())||(v.length()&& (v.length()<8||v.length()>63)))return false;
+      for(size_t i=0;i<v.length();++i)if(uint8_t(v[i])<32||uint8_t(v[i])>126)return false;
+      return true;
+    }
+    if(k=="gmt"&&!timezoneValid(v.toInt()))return false;
+    if(f.kind==K_RULES)return v.length()==strlen(v.c_str())&&feedRulesValid(v.c_str());
+    if(f.kind==K_LOCATION)return v.length()==strlen(v.c_str())&&feedLocationValid(v.c_str());
+    if(f.kind==K_CURRENCY)return v.length()==3&&feedCurrencyValid(v.c_str());
+    if(f.kind==K_COIN)return v.length()==strlen(v.c_str())&&feedCoinValid(v.c_str());
     if(f.kind==K_GRAD)return v.length()==strlen(v.c_str()) && gradientValid(v.c_str());
     if(f.kind==K_STR) return v.length()<f.size && v.indexOf('\n')<0 && v.indexOf('\r')<0;
     if(f.kind==K_COLOR) {
@@ -143,10 +175,10 @@ String settingsToJson() {
     if (f.secret) continue;
     if (!first) j += ',';
     first = false;
-    const bool quoted = (f.kind == K_COLOR || f.kind == K_STR || f.kind == K_GRAD);
+    const bool quoted = (f.kind == K_COLOR || f.kind >= K_STR);
     j += '"'; j += f.key; j += "\":";
     if (quoted) j += '"';
-    j += (f.kind == K_STR || f.kind == K_GRAD) ? escaped(valueOf(f)) : valueOf(f);
+    j += (f.kind >= K_STR) ? escaped(valueOf(f)) : valueOf(f);
     if (quoted) j += '"';
   }
   j += '}';
@@ -155,7 +187,7 @@ String settingsToJson() {
 
 bool settingsSaveNow() {
   File f = LittleFS.open("/settings.tmp", "w");
-  if (!f) return false;
+  if (!f) { dirty=true; return false; }
   f.print("ver="); f.println(String(FILE_VER));
   for (const Field& fl : FIELDS) { f.print(fl.key); f.print('='); f.println(valueOf(fl)); }
   f.flush();
@@ -175,6 +207,7 @@ void settingsBegin() {
   fileVer = 0;                               // версию определяет только прочитанный файл
   File f = LittleFS.open(PATH, "r");
   if (f) {
+    readingSettings=true;
     int rawFont = FS_DIAG;                   // исходное значение шрифта из файла (до ограничения диапазона)
     while (f.available()) {
       String l = f.readStringUntil('\n');
@@ -186,12 +219,17 @@ void settingsBegin() {
       settingsSet(k, v);
     }
     f.close();
+    readingSettings=false;
+    dirty=false; // Loading is not an edit; a failed migration save below is.
+    const bool zoneCorrection=!timezoneValid(S.gmt);
+    if(zoneCorrection)S.gmt=timezoneRounded(S.gmt);
     if (fileVer < FILE_VER) {                // старые файлы: 1 прямой (удалён) -> диагональный, 2 -> 1, 3 (4x5) -> 2
       S.font = (rawFont == 3) ? FS_4X5 : (rawFont >= 1 ? FS_DIAG : FS_NONE);
       settingsSaveNow();
+    } else if(zoneCorrection) {
+      settingsSaveNow();
     }
   }
-  dirty = false;
 }
 
 void settingsTick() {

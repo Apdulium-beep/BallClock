@@ -9,8 +9,10 @@ import serial
 
 ROOT = Path(__file__).resolve().parents[3]
 KEYS = ['font','color','lead','blink','bmode','pal','bbright','speed','scale','angle','bright','night','ncolor','bcolor']
+class FeedOverlay(ctypes.Structure):
+    _fields_ = [('active',ctypes.c_bool),('stale',ctypes.c_bool),('elapsed',ctypes.c_uint32),('duration',ctypes.c_uint32),('text',ctypes.c_char*96)]
 class Parameters(ctypes.Structure):
-    _fields_ = [(k, ctypes.c_int) for k in KEYS]+[('customGradient',ctypes.c_char*96),('drawDigits',ctypes.c_int),('art',ctypes.c_ubyte*1920)]
+    _fields_ = [(k, ctypes.c_int) for k in KEYS]+[('customGradient',ctypes.c_char*96),('drawDigits',ctypes.c_int),('art',ctypes.c_ubyte*1920),('info',FeedOverlay)]
 
 def drawing_parameters(parameters,current):
     parameters.drawDigits=current['s'].get('drawDigits',0)
@@ -27,10 +29,10 @@ def open_port():
     p.dtr = False; p.rts = False; p.open()
     return p
 
-def command(p, text, prefix):
+def command(p, text, prefix, timeout=10):
     p.write(text.encode('utf-8') + b'\n')
     last_send = time.monotonic()
-    end = time.monotonic() + 10
+    end = time.monotonic() + timeout
     incoming = bytearray()
     while time.monotonic() < end:
         incoming.extend(p.read(p.in_waiting or 1))
@@ -45,7 +47,7 @@ def command(p, text, prefix):
             p.write(b'state\n'); last_send = time.monotonic()
     raise TimeoutError(text[:30])
 
-def state(p): return json.loads(command(p, 'state', b'STATE '))
+def state(p): return json.loads(command(p, 'state', b'STATE ', timeout=30))
 
 def main():
     library = ctypes.CDLL(str(ROOT / 'build/qt/clockengine.dll'))

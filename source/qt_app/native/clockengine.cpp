@@ -13,6 +13,7 @@ extern "C" __declspec(dllexport) void clock_render(const ClockParameters *parame
     S.ncolor=p.ncolor;
     S.bcolor=p.bcolor;
     S.drawDigits=p.drawDigits!=0;memcpy(Drawing,p.art,sizeof(Drawing));
+    InfoOverlay=p.info;InfoOverlay.text[sizeof(InfoOverlay.text)-1]=0;
     if(p.pal>=9 && p.pal<9+GRADIENT_SLOTS) {
         // The boundary accepts only a bounded, validated preset string.
         char text[GRADIENT_BYTES];memcpy(text,p.customGradient,sizeof(text));text[sizeof(text)-1]=0;

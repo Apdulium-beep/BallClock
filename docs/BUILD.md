@@ -39,6 +39,9 @@ cmd /c build.cmd
 cmd /c build\test.cmd
 ```
 
+Для отдельной сборки EXE без замены работающего приложения:
+`cmd /c build\release-qt.cmd`. Результат — `build/qt/`, установка не выполняется.
+
 Не смешивать EXE и `clockengine.dll` от разных сборок: их внутренний ABI общий.
 Qt DLL и плагины развёртываются через `windeployqt`. См. `licenses/Qt-NOTICE.txt`.
 Аппаратные тесты `build/test-live.cmd` и `source/qt_app/tests/*live*.py` требуют
@@ -52,7 +55,14 @@ Qt DLL и плагины развёртываются через `windeployqt`. 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File source/android/build.ps1 -SdkRoot C:\Android\Sdk
 powershell -NoProfile -ExecutionPolicy Bypass -File source/android/test.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File source/android/test-policy.ps1
 node source/android/tests/preview_mobile.cjs
+```
+
+Проверка нового AP-редактора без часов (Node.js с WebSocket и установленный Edge):
+```powershell
+python source/qt_app/tests/ap_security_preview.py
+node source/qt_app/tests/ap_security_browser_test.js
 ```
 
 Тестовый запуск Chromium требует Node.js и установленный Google Chrome;
@@ -67,6 +77,7 @@ APK нельзя установить поверх опубликованног�
 
 ## Обновление публикации
 
-В корне хранится только актуальный APK. Старые APK — в отдельных релизах
+Актуальный APK — `BallClock-2.0.apk`, релиз `v2.0`. Ранее опубликованный
+APK 1.8 сохранён в корне; остальные старые APK — в релизах
 `android-v1.0` ... `android-v1.8`. Контрольные суммы: `docs/apk-manifest.json`,
 корневой `SHA256SUMS.txt` и `SHA256SUMS.txt` в каждом релизе.

@@ -20,6 +20,9 @@ int main(int argc,char **argv) {
     const QString artName="Моя + картина & =",artData(3712,'0');const int artBefore=completed;
     clock.send({"art put 7 "+artName+"|"+artData,"art delete 7"});
     if(!waitFor([&]{return completed>artBefore;})||errors||server.artName!=artName||server.artData!=artData||server.artSlot!=7||server.artDeletes!=1||server.wifiConnects)return 10;
+    const int apBefore=completed;clock.send({"ap_password  exact + & = password "});
+    if(!waitFor([&]{return completed>apBefore;})||errors||server.receivedApPassword!=" exact + & = password "||server.apPasswordChanges!=1||server.receivedPassword!=password||server.wifiConnects)return 11;
+    const int clearBefore=completed;clock.send({"ap_password "});if(!waitFor([&]{return completed>clearBefore;})||!server.receivedApPassword.isEmpty()||server.apPasswordChanges!=2)return 12;
     server.failSave=true;const int oldCompleted=completed,oldStates=server.states;
     clock.send({"set bright 120","save","state"});
     if(!waitFor([&]() { return errors==1; }) || completed!=oldCompleted || server.states!=oldStates || clock.isBusy()) return 6;

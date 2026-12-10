@@ -25,6 +25,7 @@ add_custom_command(OUTPUT "${ENGINE_DLL}"
         -o "${ENGINE_DLL}"
     DEPENDS native/clockengine.cpp native/fastled_subset.cpp native/clockengine.h native/Arduino.h
         ${REFERENCE_ROOT}/render.cpp ${REFERENCE_ROOT}/render.h ${REFERENCE_ROOT}/settings.h ${REFERENCE_ROOT}/gradient.h ${REFERENCE_ROOT}/artcodec.h
+        ${REFERENCE_ROOT}/feedcodec.h ${REFERENCE_ROOT}/infotext.h
         ${REFERENCE_ROOT}/font_diag.h ${REFERENCE_ROOT}/font_4x5.h ${REFERENCE_ROOT}/geometry.cpp ${REFERENCE_ROOT}/geometry.h
     VERBATIM)
 add_custom_target(clockengine ALL DEPENDS "${ENGINE_DLL}")
@@ -120,6 +121,9 @@ add_executable(firmware_api_test EXCLUDE_FROM_ALL tests/firmware_api_test.cpp ..
 target_sources(firmware_api_test PRIVATE ../../firmware/src/art.cpp)
 target_include_directories(firmware_api_test PRIVATE ../../firmware/test/host ../../firmware/src)
 add_test(NAME firmware_api_validation COMMAND firmware_api_test)
+add_executable(feeds_test EXCLUDE_FROM_ALL tests/feeds_test.cpp)
+target_include_directories(feeds_test PRIVATE ../../firmware/src ../../firmware/.pio/libdeps/d1_mini/ArduinoJson/src)
+add_test(NAME internet_http_and_providers COMMAND feeds_test)
 qt_add_executable(wifi_ui_test EXCLUDE_FROM_ALL tests/wifi_ui_test.cpp mainwindow.cpp mainwindow.h usbclock.cpp usbclock.h
     wificlock.cpp wificlock.h ledmatrixwidget.cpp ledmatrixwidget.h pcrenderer.cpp ../../firmware/src/geometry.cpp)
 target_include_directories(wifi_ui_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ../../firmware/src)
@@ -127,10 +131,14 @@ target_link_libraries(wifi_ui_test PRIVATE clocktransport Qt6::Widgets Qt6::Netw
 add_dependencies(wifi_ui_test clockengine)
 add_test(NAME wifi_ui_and_usb_switch COMMAND wifi_ui_test)
 set_tests_properties(wifi_ui_and_usb_switch PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-add_executable(network_mode_test EXCLUDE_FROM_ALL tests/network_mode_test.cpp ../../firmware/src/net.cpp)
+add_executable(network_mode_test EXCLUDE_FROM_ALL tests/network_mode_test.cpp ../../firmware/src/net.cpp ../../firmware/src/settings.cpp)
 target_include_directories(network_mode_test PRIVATE ../../firmware/test/host ../../firmware/src)
 add_test(NAME direct_ap_and_router_modes COMMAND network_mode_test)
 find_program(NODE_EXECUTABLE node)
 if(NODE_EXECUTABLE)
     add_test(NAME phone_page_save_and_time COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/phone_page_test.js")
 endif()
+foreach(target BallClockController settings_ui_test wifi_ui_test usb_live_test)
+    qt_add_resources(${target} "${target}_theme_icons" PREFIX "/ballclock" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
+        FILES icons/chevron-down.svg icons/chevron-up.svg icons/check.svg icons/clock.svg)
+endforeach()

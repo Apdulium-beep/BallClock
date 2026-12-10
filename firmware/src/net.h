@@ -7,3 +7,9 @@ bool netConnected();
 bool netApMode();
 bool netTakeConnectEvent();                            // true один раз после каждого успешного подключения
 uint32_t netApStartCount();
+int netDisconnectReason();
+bool netSetApPassword(const String &password); // atomic flash-save, then delayed AP-only reconfigure
+bool netApSecured();
+bool netScanStart();
+bool netScanBusy();
+String netScanJson(bool startIfUnused=false);

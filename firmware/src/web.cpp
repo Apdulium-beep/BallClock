@@ -9,6 +9,7 @@
 #include "remotecontrol.h"
 #include <errno.h>
 #include "art.h"
+#include "feeds.h"
 
 static ESP8266WebServer server(80);
 
@@ -56,6 +57,16 @@ void webBegin() {
   });
   server.on("/api/state", HTTP_GET, sendState);
   server.on("/api/v1/state",HTTP_GET,sendState);
+  server.on("/api/v1/wifi/scan",HTTP_POST,[](){if(!apiWriteAllowed())return;if(!netScanStart()){apiError(429,"scan_busy_or_failed");return;}server.send(200,"application/json",F("{\"ok\":true}"));});
+  server.on("/api/v1/wifi/ap/password",HTTP_POST,[](){
+    if(!apiWriteAllowed())return;
+    if(server.args()!=1||!server.hasArg("password")||!settingsValidate("apPass",server.arg("password"))){apiError(400,"invalid_ap_password");return;}
+    if(!netSetApPassword(server.arg("password"))){apiError(500,"save_failed");return;}
+    server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",F("{\"ok\":true,\"saved\":true,\"reconnect\":true}"));
+  });
+  server.on("/api/v1/feeds/refresh",HTTP_POST,[](){if(!apiWriteAllowed())return;feedsRefresh();server.send(200,"application/json",F("{\"ok\":true}"));});
+  server.on("/api/v1/feeds/search",HTTP_POST,[](){if(!apiWriteAllowed())return;if(!feedsSearch(server.arg("q"))){apiError(400,"search_disabled_or_busy");return;}server.send(200,"application/json",F("{\"ok\":true}"));});
+  server.on("/api/v1/feeds/show",HTTP_POST,[](){if(!apiWriteAllowed())return;const String id=server.arg("id");char *end=nullptr;long n=strtol(id.c_str(),&end,10);if(!id.length()||!end||*end||!feedsPreview(n)){apiError(400,"screen_unavailable");return;}server.send(200,"application/json",F("{\"ok\":true}"));});
   server.on("/api/v1/art",HTTP_GET,[](){
     const String slot=server.arg("slot");if(slot.length()!=1||slot[0]<'0'||slot[0]>'7'){apiError(400,"invalid_slot");return;}
     server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",artGetJson(slot.toInt()));
@@ -182,23 +193,8 @@ void webBegin() {
   });
 
   server.on("/api/scan", HTTP_GET, []() {              // список сетей; клиент опрашивает, пока идёт поиск
-    if(S.apOnly) { apiError(409,"scan_disabled_in_direct_ap"); return; }
-    const int n = WiFi.scanComplete();
-    String j;
-    if (n == WIFI_SCAN_FAILED) { WiFi.scanNetworks(true); j = "{\"scanning\":1}"; }
-    else if (n == WIFI_SCAN_RUNNING) j = "{\"scanning\":1}";
-    else {
-      j = "{\"nets\":[";
-      for (int i = 0; i < n; i++) {
-        String s = WiFi.SSID(i); s.replace("\\", "\\\\"); s.replace("\"", "\\\"");
-        if (i) j += ',';
-        j += "\"" + s + "\"";
-      }
-      j += "]}";
-      WiFi.scanDelete();
-    }
     server.sendHeader("Cache-Control", "no-store");
-    server.send(200, "application/json", j);
+    server.send(200, "application/json", netScanJson(true));
   });
 
   server.onNotFound([]() { server.send(404, "text/plain", "not found"); });

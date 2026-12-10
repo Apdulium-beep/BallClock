@@ -25,7 +25,19 @@
 #include <QStandardItemModel>
 #include "gradient.h"
 #include "arteditor.h"
+#include "timezones.h"
 #include <QJsonArray>
+#include <QSignalBlocker>
+#include "feededitor.h"
+#include "apsecuritydialog.h"
+#include <QScopedValueRollback>
+#include "apptheme.h"
+#include <QFrame>
+#include <QTabWidget>
+#include <QTabBar>
+#include <QToolButton>
+#include <QResizeEvent>
+#include <QStyle>
 
 namespace {
 QSettings profileStore() {
@@ -40,30 +52,49 @@ struct Field { const char *key; const char *label; char type; int lo = 0; int hi
 }
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbClock(this)),m_wifi(new WifiClock(this)),m_clock(m_usb) {
-    setWindowTitle("BallClock — USB и Wi-Fi"); resize(720, 950);
-    auto *scroll = new QScrollArea(this); scroll->setWidgetResizable(true); setCentralWidget(scroll);
-    auto *body = new QWidget; scroll->setWidget(body);
-    auto *layout = new QVBoxLayout(body);
-    auto *row = new QHBoxLayout;
+    applyBallClockTheme();setWindowTitle("BallClock 2.0 — управление часами");resize(1120,860);setMinimumSize(680,600);
+    auto *body=new QWidget;body->setObjectName("appBody");setCentralWidget(body);
+    auto *layout=new QVBoxLayout(body);layout->setContentsMargins(22,18,22,16);layout->setSpacing(14);
+    auto *header=new QHBoxLayout;auto *brandLayout=new QVBoxLayout;brandLayout->setSpacing(2);
+    auto *brand=new QLabel("BallClock");brand->setObjectName("brand");brandLayout->addWidget(brand);
+    auto *brandHint=new QLabel("Управление часами · USB и Wi-Fi");brandHint->setObjectName("brandHint");brandLayout->addWidget(brandHint);header->addLayout(brandLayout,1);
+    m_connectionBadge=new QLabel("Не подключено");m_connectionBadge->setObjectName("connectionBadge");m_connectionBadge->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);header->addWidget(m_connectionBadge);layout->addLayout(header);
+    m_workspaceLayout=new QBoxLayout(QBoxLayout::LeftToRight);m_workspaceLayout->setSpacing(20);layout->addLayout(m_workspaceLayout,1);
+    m_sidebarScroll=new QScrollArea;m_sidebarScroll->setObjectName("previewSidebar");m_sidebarScroll->setWidgetResizable(true);m_sidebarScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *sidebar=new QWidget;m_sidebarScroll->setWidget(sidebar);m_sidebarLayout=new QBoxLayout(QBoxLayout::TopToBottom,sidebar);m_sidebarLayout->setContentsMargins(0,0,0,0);m_sidebarLayout->setSpacing(14);
+    auto card=[](const char *name){auto *frame=new QFrame;frame->setObjectName(name);frame->setProperty("role","card");return frame;};
+    auto *preview=card("previewCard");auto *previewLayout=new QVBoxLayout(preview);previewLayout->setContentsMargins(16,16,16,16);previewLayout->setSpacing(10);
+    auto *previewTitle=new QLabel("ПРЕДПРОСМОТР");previewTitle->setProperty("role","eyebrow");previewLayout->addWidget(previewTitle);
+    m_display=new LedMatrixWidget;m_display->setObjectName("clockPreview");m_display->setMinimumHeight(135);m_display->setMaximumHeight(220);previewLayout->addWidget(m_display,1);
+    auto *rgbHint=new QLabel("128 шариков · реальные цвета RGB");rgbHint->setProperty("role","hint");previewLayout->addWidget(rgbHint);
+    m_info=new QLabel("Подключите часы, чтобы увидеть их состояние.");m_info->setObjectName("deviceInfo");m_info->setProperty("role","hint");m_info->setTextFormat(Qt::PlainText);m_info->setWordWrap(true);previewLayout->addWidget(m_info);m_sidebarLayout->addWidget(preview);
+    auto *connection=card("connectionCard");auto *connectionLayout=new QVBoxLayout(connection);connectionLayout->setContentsMargins(16,16,16,16);connectionLayout->setSpacing(10);
+    auto *connectionTitle=new QLabel("ПОДКЛЮЧЕНИЕ");connectionTitle->setProperty("role","eyebrow");auto *connectionHeading=new QHBoxLayout;connectionHeading->addWidget(connectionTitle,1);
+    auto *query=new QToolButton;query->setObjectName("queryState");query->setText("Обновить");query->setToolTip("Прочитать состояние часов");connectionHeading->addWidget(query);connectionLayout->addLayout(connectionHeading);
+    auto *row = new QHBoxLayout;row->setSpacing(8);
     m_connectionMode=new QComboBox; m_connectionMode->addItems({"USB / провод","Wi-Fi / IP"}); row->addWidget(m_connectionMode);
-    m_ports = new QComboBox; row->addWidget(m_ports);
+    m_connectionMode->setAccessibleName("Способ подключения");m_connectionMode->setMinimumWidth(0);
+    m_ports = new QComboBox;m_ports->setAccessibleName("USB-порт часов");m_ports->setMinimumWidth(0);row->addWidget(m_ports,1);
     m_networkAddress=new QLineEdit(profileStore().value("clockAddress","ballclock.local").toString());
-    m_networkAddress->setPlaceholderText("IP часов, например 192.168.1.50"); row->addWidget(m_networkAddress);
-    auto *refresh = new QPushButton("Обновить порты"); row->addWidget(refresh);
-    m_connect = new QPushButton("Подключить USB"); row->addWidget(m_connect); layout->addLayout(row);
-    m_status = new QLabel("Изображение формирует Qt. Подключение — по проводу USB или по Wi-Fi в локальной сети.");
-    m_status->setWordWrap(true); layout->addWidget(m_status);
-    m_display = new LedMatrixWidget; layout->addWidget(m_display);
-    m_info = new QLabel("Нет данных с устройства"); m_info->setWordWrap(true); layout->addWidget(m_info);
-    auto *query = new QPushButton("Прочитать состояние часов"); layout->addWidget(query);
-    auto *sync = new QPushButton("Установить дату и время с ПК"); layout->addWidget(sync);
-    auto *joinWifi=new QPushButton("Применить режим Wi-Fi / подключить"); layout->addWidget(joinWifi);
+    m_networkAddress->setPlaceholderText("IP или ballclock.local");m_networkAddress->setAccessibleName("IP-адрес часов"); row->addWidget(m_networkAddress,1);connectionLayout->addLayout(row);
+    auto *connectionActions=new QHBoxLayout;connectionActions->setSpacing(8);
+    auto *refresh = new QPushButton("Обновить порты");connectionActions->addWidget(refresh);
+    m_connect = new QPushButton("Подключить USB");m_connect->setObjectName("connectButton");m_connect->setProperty("primary",true);connectionActions->addWidget(m_connect,1);connectionLayout->addLayout(connectionActions);
+    m_status = new QLabel("Подключите часы по USB или по IP в локальной сети.");m_status->setProperty("role","hint");m_status->setTextFormat(Qt::PlainText);m_status->setWordWrap(true);connectionLayout->addWidget(m_status);
+    m_sidebarLayout->addWidget(connection);m_sidebarLayout->addStretch();m_workspaceLayout->addWidget(m_sidebarScroll);
+    m_controls = new QWidget;m_controls->setObjectName("settingsPanel");auto *controls = new QVBoxLayout(m_controls);controls->setContentsMargins(0,0,0,0);
+    buildSettings(controls);m_workspaceLayout->addWidget(m_controls,1);
+    auto *sync = new QPushButton("Синхронизировать дату и время с ПК");sync->setObjectName("syncTime");sync->setProperty("action",true);m_pageLayouts[2]->insertWidget(m_pageLayouts[2]->count()-1,sync);
+    auto *joinWifi=new QPushButton("Применить режим Wi-Fi / подключить");joinWifi->setProperty("action",true);m_pageLayouts[4]->insertWidget(m_pageLayouts[4]->count()-1,joinWifi);
     joinWifi->setObjectName("applyWifiMode");
-    m_controls = new QWidget; auto *controls = new QVBoxLayout(m_controls);
-    buildSettings(controls); layout->addWidget(m_controls);
-    m_apply = new QPushButton("Все изменения сохранены"); m_apply->setEnabled(false); layout->addWidget(m_apply);
-    m_log = new QTextEdit; m_log->setReadOnly(true); m_log->setMaximumHeight(160);
-    m_log->document()->setMaximumBlockCount(500); layout->addWidget(m_log);
+    auto *saveCard=new QFrame;saveCard->setObjectName("saveCard");auto *saveLayout=new QHBoxLayout(saveCard);saveLayout->setContentsMargins(16,12,16,12);saveLayout->setSpacing(18);
+    auto *saveCopy=new QVBoxLayout;saveCopy->setSpacing(3);auto *saveTitle=new QLabel("Настройки сохраняются автоматически");saveTitle->setWordWrap(true);saveCopy->addWidget(saveTitle);
+    auto *saveHint=new QLabel("После отключения приложения часы продолжат работу.");saveHint->setWordWrap(true);saveHint->setProperty("role","hint");saveCopy->addWidget(saveHint);saveLayout->addLayout(saveCopy,1);
+    m_apply = new QPushButton("Все изменения сохранены");m_apply->setObjectName("saveSettings");m_apply->setProperty("primary",true);m_apply->setMinimumWidth(230);m_apply->setEnabled(false);saveLayout->addWidget(m_apply);layout->addWidget(saveCard);
+    auto *showLog=new QToolButton;showLog->setObjectName("showLog");showLog->setText("Показать журнал подключения");showLog->setCheckable(true);layout->addWidget(showLog,0,Qt::AlignLeft);
+    m_log = new QTextEdit;m_log->setObjectName("diagnosticLog");m_log->setReadOnly(true);m_log->setMaximumHeight(130);m_log->hide();m_log->document()->setMaximumBlockCount(500);layout->addWidget(m_log);
+    connect(showLog,&QToolButton::toggled,this,[this,showLog](bool visible){m_log->setVisible(visible);showLog->setText(visible?"Скрыть журнал подключения":"Показать журнал подключения");});
+    updateResponsiveLayout();
     m_debounce=new QTimer(this); m_debounce->setSingleShot(true); m_debounce->setInterval(180);
     connect(m_debounce,&QTimer::timeout,this,&MainWindow::apply);
     m_desired=QJsonDocument::fromJson(profileStore().value("profile").toByteArray()).object();
@@ -73,6 +104,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
         {"autoB",0},{"bright",100},{"bmin",10},{"bmax",255},{"adcMin",0},{"adcMax",1023},
         {"night",0},{"ncolor","ff0000"},{"nthr",50},{"gmt",180},{"ntp","pool.ntp.org"},{"showIp",1},{"ssid",""}};
     if(!m_desired.contains("apOnly")) m_desired.insert("apOnly",1);
+    if(m_desired.contains("gmt")&&!timezoneValid(m_desired.value("gmt").toInt())) {
+        m_desired.insert("gmt",timezoneRounded(m_desired.value("gmt").toInt()));
+        persistProfile();
+    }
     m_art=QJsonDocument::fromJson(profileStore().value("artNames").toByteArray()).object();
     for(int i=0;i<ART_SLOTS;++i){const QByteArray data=profileStore().value("artScene"+QString::number(i)).toByteArray();if(artDataValid(data.constData()))m_artScenes[i]=data;}
     refreshPorts();
@@ -98,7 +133,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
     connect(transport, &ClockTransport::failure, this, [this,transport](const QString &text) {
         if(transport!=m_clock) return;
         if(m_applying) { m_autoSaveBlocked=true; m_debounce->stop(); m_apply->setText("Ошибка сохранения — повторить"); }
+        m_apPasswordApplying=false;
         log("Ошибка: " + text); m_status->setText(text); m_applying = false;
+        if(m_scanSending){m_scanSending=false;m_scanStatus->setText("Не удалось запустить поиск. Повторите через несколько секунд.");}
         m_stopping=false; m_sent.clear();
         m_apply->setEnabled(m_clock->hasTelemetry() && !m_dirty.isEmpty());
         updateConnectionUi();
@@ -120,6 +157,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
         updateConnectionUi();
     });
     connect(transport,&ClockTransport::stateReceived,this,[this,transport](const QJsonObject &state) { if(transport==m_clock) adoptState(state); });
+    connect(transport,&ClockTransport::frameReceived,this,[this,transport](const QByteArray &rgb){if(transport==m_clock&&(m_feedEditing||m_desired.value("netData").toInt())){m_display->setFrame(rgb);m_lastFrame.restart();}});
     connect(transport, &ClockTransport::pixelsAcknowledged, this, [this,transport](const QByteArray &) {
         if(transport!=m_clock) return;
         m_lastFrame.restart();
@@ -127,6 +165,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
     });
     connect(transport, &ClockTransport::completed, this, [this,transport]() {
         if(transport!=m_clock) return;
+        m_scanSending=false;
+        if(m_apPasswordApplying){m_apPasswordApplying=false;m_status->setText("Пароль точки сохранён. Переподключитесь к BallClock с новым паролем (или без пароля, если защита выключена).");log("Защита точки BallClock сохранена; значение пароля скрыто.");}
         if (m_applying) {
             m_applying = false;
             auto *password=qobject_cast<QLineEdit *>(m_fields.value("pass"));
@@ -143,7 +183,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
     });
     }
     connect(m_apply, &QPushButton::clicked, this, [this]() { stageWifiPassword(); apply(); });
-    connect(query, &QPushButton::clicked, this, [this]() { m_clock->send({m_clock->hasTelemetry() ? "state" : "?"}); });
+    connect(query, &QToolButton::clicked, this, [this]() { m_clock->send({m_clock->hasTelemetry() ? "state" : "?"}); });
     connect(sync, &QPushButton::clicked, this, [this]() {
         if (!m_clock->canStream() || m_clock->isBusy()) { log("Дождитесь подключения и повторите синхронизацию."); return; }
         const auto now = QDateTime::currentDateTime();
@@ -154,7 +194,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
         if(!m_desired.value("apOnly").toInt() && m_desired.value("ssid").toString().isEmpty()) { log("Введите SSID и пароль в разделе Wi-Fi."); return; }
         stageWifiPassword();
         m_wifiJoinRequested=true; apply();
-        log(m_desired.value("apOnly").toInt() ? "Будет включена точка BallClock без пароля. Подключите ПК к ней и используйте IP 192.168.4.1." : "Настройки Wi-Fi будут сохранены; затем часы подключатся к роутеру. Новый IP появится в состоянии часов.");
+        log(m_desired.value("apOnly").toInt() ? "Будет включена точка BallClock с сохранённой настройкой защиты. Подключите ПК к ней и используйте IP 192.168.4.1." : "Настройки Wi-Fi будут сохранены; затем часы подключатся к роутеру. Новый IP появится в состоянии часов.");
     });
     m_lastState.start(); m_lastFrame.start();
     m_animationClock.start();
@@ -179,6 +219,20 @@ void MainWindow::updateConnectionUi() {
     m_ports->setVisible(usb); m_networkAddress->setVisible(!usb);
     m_ports->setEnabled(!opened); m_networkAddress->setEnabled(!opened); m_connectionMode->setEnabled(!opened);
     m_connect->setText(opened ? (usb?"Отключить USB":"Отключить Wi-Fi") : (usb?"Подключить USB":"Подключить Wi-Fi"));
+    if(m_connectionBadge){const bool ready=m_clock->isReady();m_connectionBadge->setText(ready?(usb?"●  USB подключён":"●  Wi-Fi подключён"):opened?"Подключение…":"○  Не подключено");m_connectionBadge->setProperty("online",ready);m_connectionBadge->style()->unpolish(m_connectionBadge);m_connectionBadge->style()->polish(m_connectionBadge);}
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event){QMainWindow::resizeEvent(event);updateResponsiveLayout();}
+
+void MainWindow::updateResponsiveLayout(){
+    if(!m_workspaceLayout||!m_sidebarLayout||!m_sidebarScroll)return;
+    const bool compact=width()<1020;
+    m_workspaceLayout->setDirection(compact?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight);
+    m_sidebarLayout->setDirection(compact?QBoxLayout::LeftToRight:QBoxLayout::TopToBottom);
+    m_sidebarLayout->setStretch(0,compact?1:0);m_sidebarLayout->setStretch(1,compact?1:0);m_sidebarLayout->setStretch(2,compact?0:1);
+    m_sidebarScroll->setMinimumWidth(compact?0:300);m_sidebarScroll->setMaximumWidth(compact?QWIDGETSIZE_MAX:340);
+    m_sidebarScroll->setMinimumHeight(compact?225:0);m_sidebarScroll->setMaximumHeight(compact?250:QWIDGETSIZE_MAX);
+    if(m_info)m_info->setVisible(!compact);
 }
 
 void MainWindow::stageWifiPassword() {
@@ -199,30 +253,47 @@ void MainWindow::log(const QString &text) {
 }
 
 void MainWindow::buildSettings(QVBoxLayout *layout) {
+    m_tabs=new QTabWidget;m_tabs->setObjectName("settingsTabs");m_tabs->setDocumentMode(true);m_tabs->setUsesScrollButtons(false);m_tabs->tabBar()->setExpanding(true);m_tabs->tabBar()->setDrawBase(false);layout->addWidget(m_tabs);
+    const QStringList tabs={"Циферблат","Свет","Время","Рисование","Сеть","Интернет"};
+    const QStringList titles={"Внешний вид","Свет и яркость","Всегда вовремя","Рисование","Подключение к сети","Автономные экраны"};
+    const QStringList hints={"Шрифты, палитры и движение","Комфортное свечение днём и ночью","Время идёт в часах, а не в приложении","128 шариков — свой цвет и поведение каждого","Сети 2,4 ГГц, пароль и режим подключения","Погода, солнце и курсы — без открытого приложения"};
+    for(int i=0;i<6;++i){auto *scroll=new QScrollArea;scroll->setObjectName("settingsScroll"+QString::number(i));scroll->setWidgetResizable(true);scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        auto *page=new QWidget;page->setObjectName("settingsPage");page->setProperty("section",tabs[i]);scroll->setWidget(page);auto *pageLayout=new QVBoxLayout(page);pageLayout->setContentsMargins(2,20,8,8);pageLayout->setSpacing(14);m_pageLayouts[i]=pageLayout;
+        auto *title=new QLabel(titles[i]);title->setProperty("role","pageTitle");pageLayout->addWidget(title);auto *hint=new QLabel(hints[i]);hint->setWordWrap(true);hint->setProperty("role","hint");pageLayout->addWidget(hint);m_tabs->addTab(scroll,tabs[i]);
+    }
     const QList<QPair<QString, QList<Field>>> groups = {
         {"Часы", {{"font","Шрифт",'e',0,2,{"Нет","Диагональный","Прямой 4×5"}},
                     {"color","Цвет",'c'}, {"blink","Мигание двоеточия",'b'}, {"lead","Ведущий ноль",'b'}}},
         {"Фон", {{"bmode","Режим",'e',0,4,{"Без фона","Градиент","Перлин","Однотонный","Рисование"}},
-                 {"drawSlot","Картина",'e',0,7,{"Картина 1","Картина 2","Картина 3","Картина 4","Картина 5","Картина 6","Картина 7","Картина 8"}},
-                 {"drawDigits","Время поверх рисунка",'b'},
                  {"bcolor","Цвет фона",'c'},
                  {"pal","Палитра",'e',0,8,{"Закат","Океан","Лес","Неон","Радуга","Вечеринка","Лава","Тепло","Облака"}},
                  {"bbright","Яркость фона",'n'}, {"speed","Скорость",'n',0,100},
-                 {"scale","Масштаб",'n',0,100}, {"angle","Угол",'n',-180,180}}},
+                  {"scale","Масштаб",'n',0,100}, {"angle","Угол",'n',-180,180}}},
+        {"Рисование", {{"drawSlot","Картина",'e',0,7,{"Картина 1","Картина 2","Картина 3","Картина 4","Картина 5","Картина 6","Картина 7","Картина 8"}},{"drawDigits","Время поверх рисунка",'b'}}},
         {"Яркость", {{"autoB","Автояркость",'b'}, {"bright","Ручная яркость",'n'},
                       {"bmin","Мин. яркость",'n'}, {"bmax","Макс. яркость",'n'},
                       {"adcMin","Мин. сигнал датчика",'n',0,1023}, {"adcMax","Макс. сигнал датчика",'n',0,1023}}},
         {"Ночной режим (по датчику)", {{"night","Включён",'b'}, {"ncolor","Ночной цвет",'c'}, {"nthr","Порог",'n',0,1023}}},
-        {"Время", {{"gmt","Смещение UTC, минут",'n',-720,840}, {"ntp","NTP-сервер",'t',0,39}}},
-        {"Wi-Fi", {{"apOnly","Точка доступа BallClock (без роутера, без пароля)",'b'}, {"showIp","Показывать IP при подключении",'b'}, {"ssid","SSID роутера (если точка доступа выключена)",'t',0,32},
-                    {"pass","Новый пароль (отправка кнопкой подключения или сохранения)",'p',0,64}}}
+        {"Время", {{"gmt","Часовой пояс UTC",'z',-720,840}, {"ntp","NTP-сервер",'t',0,39}}},
+        {"Wi-Fi", {{"apOnly","Точка доступа BallClock (без роутера)",'b'}, {"showIp","Показывать IP при подключении",'b'}, {"ssid","Сеть роутера (2,4 ГГц)",'s',0,32},
+                    {"pass","Пароль выбранной сети",'p',0,64}}}
     };
     for (const auto &group : groups) {
-        auto *box = new QGroupBox(group.first); auto *form = new QFormLayout(box); layout->addWidget(box);
+        const int page=group.first=="Часы"||group.first=="Фон"?0:group.first=="Яркость"||group.first.startsWith("Ночной")?1:group.first=="Время"?2:group.first=="Рисование"?3:4;
+        auto *box = new QGroupBox(group.first.toUpper());box->setObjectName("settingsCard");auto *form = new QFormLayout(box);form->setContentsMargins(2,4,2,2);form->setVerticalSpacing(13);form->setHorizontalSpacing(16);form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);form->setRowWrapPolicy(QFormLayout::WrapLongRows);m_pageLayouts[page]->addWidget(box);
         for (const auto &f : group.second) {
             const QString key = f.key; QWidget *w = nullptr,*rowWidget=nullptr;
-            if (f.type == 'b') {
-                auto *c = new QCheckBox; w = c;
+            if(f.type=='s') {
+                auto *c=new QComboBox;c->setEditable(true);c->setInsertPolicy(QComboBox::NoInsert);c->setObjectName("wifiNetworks");c->setMinimumContentsLength(18);c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);c->lineEdit()->setMaxLength(32);c->lineEdit()->setPlaceholderText("Выберите сеть или введите скрытую");w=c;
+                connect(c,&QComboBox::textActivated,this,[this,key](const QString &text){changed(key,text);});
+                connect(c->lineEdit(),&QLineEdit::textEdited,this,[this,key](const QString &text){changed(key,text);});
+            } else if(f.type=='z') {
+                auto *c=new QComboBox;w=c;c->setObjectName("timezoneOffset");c->setMaxVisibleItems(15);
+                for(int minutes=-720;minutes<=840;minutes+=15){const int absolute=qAbs(minutes);c->addItem(QString("UTC%1%2:%3").arg(minutes<0?"-":"+").arg(absolute/60,2,10,QChar('0')).arg(absolute%60,2,10,QChar('0')),minutes);}
+                connect(c,&QComboBox::currentIndexChanged,this,[this,c](int){changed("gmt",QString::number(c->currentData().toInt()));});
+            } else if (f.type == 'b') {
+                auto *c = new ToggleSwitch;c->setAccessibleName(QString::fromUtf8(f.label));w = c;
+                rowWidget=new QWidget;auto *row=new QHBoxLayout(rowWidget);row->setContentsMargins(0,0,0,0);row->addStretch();row->addWidget(c);
                 connect(c, &QCheckBox::toggled, this, [this,key](bool v) { changed(key, v ? "1" : "0"); });
             } else if (f.type == 'e') {
                 auto *c = new QComboBox; c->addItems(f.options); w = c;
@@ -238,11 +309,12 @@ void MainWindow::buildSettings(QVBoxLayout *layout) {
                 connect(c, &QSpinBox::valueChanged, this, [this,key](int v) { changed(key, QString::number(v)); });
             } else if (f.type == 'c') {
                 auto *c = new QPushButton("Выбрать"); w = c;
+                c->setFixedWidth(120);rowWidget=new QWidget;auto *row=new QHBoxLayout(rowWidget);row->setContentsMargins(0,0,0,0);row->addStretch();row->addWidget(c);
                 connect(c, &QPushButton::clicked, this, [this,key,c]() {
-                    const QColor color = QColorDialog::getColor(QColor("#" + c->property("rgb").toString()), this);
+                    const QColor color = QColorDialog::getColor(QColor("#" + c->property("rgb").toString()),this,"Выбрать цвет",QColorDialog::DontUseNativeDialog);
                     if (!color.isValid()) return;
                     const QString rgb = color.name().mid(1); c->setProperty("rgb",rgb); c->setText(color.name());
-                    c->setStyleSheet("background-color:" + color.name()); changed(key,rgb);
+                    c->setStyleSheet(colorChipStyle(color)); changed(key,rgb);
                 });
             } else {
                 auto *c = new QLineEdit; c->setMaxLength(f.hi); w = c;
@@ -258,7 +330,8 @@ void MainWindow::buildSettings(QVBoxLayout *layout) {
                     changed(key,v);
                 });
             }
-            m_fields[key] = w; form->addRow(QString::fromUtf8(f.label), rowWidget?rowWidget:w);
+            w->setAccessibleName(QString::fromUtf8(f.label));m_fields[key] = w;
+            auto *label=new QLabel(QString::fromUtf8(f.label));label->setWordWrap(true);label->setBuddy(w);form->addRow(label,rowWidget?rowWidget:w);
         }
         if(group.first=="Фон") {
             auto *create=new QPushButton("Создать свой градиент");create->setObjectName("createGradient");
@@ -266,9 +339,44 @@ void MainWindow::buildSettings(QVBoxLayout *layout) {
             form->addRow(create);form->addRow(edit);
             connect(create,&QPushButton::clicked,this,[this]{editGradient(false);});
             connect(edit,&QPushButton::clicked,this,[this]{editGradient(true);});
-            auto *drawing=new QPushButton("Рисование — редактор выбранной картины");drawing->setObjectName("editDrawing");form->addRow(drawing);connect(drawing,&QPushButton::clicked,this,&MainWindow::editDrawing);
+        }
+        if(group.first=="Рисование"){
+            auto *note=new QLabel("Картины хранятся в часах и продолжают анимацию без ПК. Откройте редактор, чтобы выбрать шарики, цвет и эффекты.");note->setProperty("role","hint");note->setWordWrap(true);form->addRow(note);
+            auto *drawing=new QPushButton("Открыть редактор картины");drawing->setObjectName("editDrawing");drawing->setProperty("action",true);form->addRow(drawing);connect(drawing,&QPushButton::clicked,this,&MainWindow::editDrawing);
+        }
+        if(group.first=="Wi-Fi") {
+            qobject_cast<QCheckBox*>(m_fields["apOnly"])->setAccessibleName("Точка BallClock без роутера");
+            auto *security=new QPushButton("Пароль точки BallClock · WPA2");security->setObjectName("apSecurity");security->setProperty("action",true);form->addRow(security);connect(security,&QPushButton::clicked,this,&MainWindow::editApPassword);
+            m_scanButton=new QPushButton("Обновить список доступных сетей");m_scanButton->setObjectName("scanWifiNetworks");m_scanButton->setProperty("action",true);form->addRow(m_scanButton);
+            m_scanStatus=new QLabel("Список получают сами часы. Для скрытой сети можно ввести имя вручную.");m_scanStatus->setObjectName("wifiScanStatus");m_scanStatus->setWordWrap(true);form->addRow(m_scanStatus);
+            connect(m_scanButton,&QPushButton::clicked,this,[this]{if(!m_clock->isReady()){m_scanStatus->setText("Сначала подключитесь к часам по USB или IP.");return;}m_scanRequested=true;m_scanStatus->setText("Запускаем поиск сетей 2,4 ГГц…");});
         }
     }
+    auto *internetCard=new QGroupBox("ДАННЫЕ И РАСПИСАНИЕ");auto *internetLayout=new QVBoxLayout(internetCard);internetLayout->setSpacing(14);
+    auto *internetHint=new QLabel("Выберите город, валюты и нужные экраны. Частота загрузки данных и длительность показа настраиваются отдельно. Часы получают данные сами через домашний роутер.");internetHint->setWordWrap(true);internetHint->setProperty("role","hint");internetLayout->addWidget(internetHint);
+    m_feedSummary=new QLabel("Подключите часы, чтобы прочитать интернет-настройки.");m_feedSummary->setWordWrap(true);m_feedSummary->setObjectName("feedSummary");internetLayout->addWidget(m_feedSummary);
+    auto *internet=new QPushButton("Настроить интернет-экраны");internet->setObjectName("internetSettings");internet->setProperty("action",true);internetLayout->addWidget(internet);m_pageLayouts[5]->addWidget(internetCard);connect(internet,&QPushButton::clicked,this,&MainWindow::editInternet);
+    for(auto *page:m_pageLayouts)page->addStretch();
+}
+
+void MainWindow::editInternet(){
+    if(!m_clock->isReady()||m_feeds.value("version").toInt()!=1){QMessageBox::information(this,"Интернет","Подключите часы с прошивкой интернет-экранов 1.9 или новее.");return;}
+    FeedEditor editor(m_desired,this);m_feedEditing=true;editor.updateLive(m_feeds);
+    editor.command=[this,&editor](QString command){if(m_feedCommands.size()>=8){editor.showMessage("Дождитесь завершения предыдущих команд.");return;}m_feedCommands<<command;editor.showMessage("Команда в очереди. Ожидание ответа часов…");};
+    const auto connection=connect(m_clock,&ClockTransport::stateReceived,&editor,[&editor](const QJsonObject &state){editor.updateLive(state.value("feeds").toObject());});
+    connect(m_clock,&ClockTransport::failure,&editor,[&editor](const QString &error){editor.showFailure(error);});
+    int accepted=editor.exec();disconnect(connection);m_feedEditing=false;m_feedCommands.clear();
+    if(accepted==QDialog::Accepted){for(auto it=editor.result.begin();it!=editor.result.end();++it)changed(it.key(),valueText(it.value()));apply();}
+}
+
+void MainWindow::editApPassword(){
+    if(!m_clock->isReady()||!m_telemetry.value("apPasswordSupported").toInt()){QMessageBox::information(this,"Пароль точки","Подключите часы с прошивкой 2.0 или новее. Пароль роутера не заменяет пароль точки BallClock.");return;}
+    if(m_clock->isBusy()||!m_dirty.isEmpty()||m_applying){log("Дождитесь сохранения настроек и завершения запросов.");return;}
+    QScopedValueRollback<bool> editing(m_artEditing,true);ApSecurityDialog dialog(m_telemetry.value("apSecured").toInt()!=0,this);const int accepted=dialog.exec();
+    if(accepted!=QDialog::Accepted||!dialog.change)return;
+    if(QMessageBox::question(this,"Применить защиту BallClock?",dialog.password.isEmpty()?"Точка BallClock станет доступна БЕЗ пароля. Продолжить?":"Пароль будет сохранён в часах. Устройства отключатся от точки BallClock; подключитесь к ней с новым паролем. Продолжить?")!=QMessageBox::Yes)return;
+    if(!m_clock->isReady()||m_clock->isBusy()){log("Соединение изменилось; повторите настройку пароля точки.");return;}
+    m_apPasswordApplying=true;m_clock->send({"ap_password "+dialog.password});dialog.password.fill(QChar(0));
 }
 
 void MainWindow::editDrawing(){
@@ -281,7 +389,7 @@ void MainWindow::editDrawing(){
     const QString name=editor.name->text().trimmed();
     for(int i=0;i<names.size();++i)if(i!=slot&&names[i].toString().compare(name,Qt::CaseInsensitive)==0){QMessageBox::warning(this,"Рисование","Такое имя уже есть. Картина не сохранена.");return;}
     changed("bmode","4");changed("drawSlot",QString::number(slot));
-    QStringList commands;commands<<"art put "+QString::number(slot)+" "+name+"|"+QString::fromLatin1(editor.encoded());
+    QStringList commands;commands<<"state"<<"art put "+QString::number(slot)+" "+name+"|"+QString::fromLatin1(editor.encoded());
     m_sent=m_dirty;for(auto it=m_sent.begin();it!=m_sent.end();++it)commands<<"set "+it.key()+" "+it.value();commands<<"save"<<"state";
     m_applying=true;m_apply->setEnabled(false);m_clock->send(commands);
 }
@@ -311,7 +419,7 @@ void MainWindow::editGradient(bool existing) {
     auto *strip=new QLabel;strip->setMinimumHeight(40);layout->addWidget(strip);
     auto paint=[&]{QStringList stops;for(int i=0;i<4;++i)stops<<QString("stop:%1 #%2").arg(i/3.0).arg(colors[i],6,16,QChar('0'));strip->setStyleSheet("border-radius:8px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,"+stops.join(',')+");");};paint();
     for(int i=0;i<4;++i){auto *color=new QPushButton(QString("Цвет %1 — выбрать").arg(i+1));color->setObjectName("gradientStop"+QString::number(i));color->setStyleSheet("background:"+QColor::fromRgb(colors[i]).name());layout->addWidget(color);
-        connect(color,&QPushButton::clicked,&dialog,[&,i,color]{const QColor picked=QColorDialog::getColor(QColor::fromRgb(colors[i]),&dialog);if(!picked.isValid())return;colors[i]=picked.rgb()&0xffffff;color->setStyleSheet("background:"+picked.name());paint();});}
+        connect(color,&QPushButton::clicked,&dialog,[&,i,color]{const QColor picked=QColorDialog::getColor(QColor::fromRgb(colors[i]),&dialog,"Цвет градиента",QColorDialog::DontUseNativeDialog);if(!picked.isValid())return;colors[i]=picked.rgb()&0xffffff;color->setStyleSheet(colorChipStyle(picked));paint();});}
     auto *error=new QLabel;error->setWordWrap(true);layout->addWidget(error);
     if(existing){auto *remove=new QPushButton("Удалить градиент");layout->addWidget(remove);connect(remove,&QPushButton::clicked,&dialog,[&]{if(QMessageBox::question(&dialog,"Удаление","Удалить этот градиент из часов?")!=QMessageBox::Yes)return;changed(key,"");if(m_desired.value("pal").toInt()==9+slot)changed("pal","0");dialog.accept();});}
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel);layout->addWidget(buttons);
@@ -328,7 +436,7 @@ void MainWindow::changed(const QString &key, const QString &value) {
     m_autoSaveBlocked=false;
     if(key!="pass") {
         QWidget *w=m_fields.value(key);
-        const bool number=qobject_cast<QCheckBox *>(w) || qobject_cast<QComboBox *>(w) || qobject_cast<QSpinBox *>(w);
+        const bool number=key!="ssid"&&(qobject_cast<QCheckBox *>(w) || qobject_cast<QComboBox *>(w) || qobject_cast<QSpinBox *>(w));
         m_desired.insert(key,number ? QJsonValue(value.toInt()) : QJsonValue(value));
     }
     m_haveLocalProfile=true; persistProfile();
@@ -344,6 +452,20 @@ void MainWindow::adoptState(const QJsonObject &state) {
     const bool fromDevice=state.contains("protocol");
     if(fromDevice) {
         m_lastState.restart(); m_state=state.value("s").toObject(); m_telemetry=state.value("t").toObject();
+        const auto scan=state.value("scan").toObject();
+        m_wifiScanning=scan.value("scanning").toInt()!=0;
+        m_scanButton->setEnabled(scan.value("supported").toInt()==1&&!scan.value("scanning").toInt());
+        if(scan.value("supported").toInt()==1){
+            auto *combo=qobject_cast<QComboBox*>(m_fields.value("ssid"));const QSignalBlocker block(combo);const QSignalBlocker editBlock(combo->lineEdit());const QString current=combo->currentText();
+            QStringList names;for(auto name:scan.value("nets").toArray())if(name.isString()&&!name.toString().isEmpty()&&!names.contains(name.toString()))names<<name.toString();
+            QStringList previous;for(int i=0;i<combo->count();++i)previous<<combo->itemText(i);
+            if(names!=previous){combo->clear();combo->addItems(names);combo->setEditText(current);}
+            m_scanStatus->setText(scan.value("scanning").toInt()?"Поиск сетей… Точка BallClock остаётся включена.":!scan.value("error").toString().isEmpty()?"Поиск не удался. Повторите обновление списка.":names.isEmpty()?"Список пуст. Нажмите «Обновить список». Скрытую сеть можно ввести вручную.":QString("Найдено сетей: %1. Выберите сеть, укажите пароль и примените подключение.").arg(names.size()));
+        }else m_scanStatus->setText("Для поиска сетей обновите прошивку часов до 1.9.1.");
+        m_feeds=state.value("feeds").toObject();
+        if(m_feedSummary)m_feedSummary->setText(m_feeds.value("version").toInt()==1?(m_state.value("netData").toInt()?"Интернет-экраны включены. Город, источники и расписание доступны в настройках ниже.":"Интернет-экраны выключены. Включите нужные экраны и выберите свой город в настройках."):"Подключите часы с прошивкой интернет-экранов, чтобы настроить данные и расписание.");
+        for(const auto &key:feedSettingKeys())if(m_state.contains(key)&&!m_dirty.contains(key))m_desired.insert(key,m_state.value(key));
+        if(m_state.value("netAutoTZ").toInt()&&!m_dirty.contains("gmt"))m_desired.insert("gmt",m_state.value("gmt"));
         m_art=state.value("art").toObject();const QByteArray art=m_art.value("data").toString().toLatin1();
         if(artDataValid(art.constData())){const int slot=m_state.value("drawSlot").toInt();if(m_artScenes.value(slot)!=art){m_artScenes[slot]=art;profileStore().setValue("artScene"+QString::number(slot),art);}}
         QJsonObject artNames{{"names",m_art.value("names")}};const auto namesBytes=QJsonDocument(artNames).toJson(QJsonDocument::Compact);if(profileStore().value("artNames").toByteArray()!=namesBytes)profileStore().setValue("artNames",namesBytes);
@@ -370,17 +492,21 @@ void MainWindow::adoptState(const QJsonObject &state) {
         if (!m_desired.contains(it.key())) continue;
         const auto value = m_desired.value(it.key()); QWidget *w = it.value();
         if (auto *c = qobject_cast<QCheckBox *>(w)) c->setChecked(value.toInt() != 0);
-        else if (auto *c = qobject_cast<QComboBox *>(w)) c->setCurrentIndex(value.toInt());
+        else if (auto *c = qobject_cast<QComboBox *>(w)) {
+            if(it.key()=="ssid")c->setEditText(value.toString());
+            else if(it.key()=="gmt") {int index=c->findData(value.toInt());if(index<0){c->addItem(QString("UTC: %1 мин (нестандартно)").arg(value.toInt()),value.toInt());index=c->count()-1;}c->setCurrentIndex(index);}
+            else c->setCurrentIndex(value.toInt());
+        }
         else if (auto *c = qobject_cast<QSpinBox *>(w)) c->setValue(value.toInt());
         else if (auto *c = qobject_cast<QLineEdit *>(w)) c->setText(value.toString());
         else if (auto *c = qobject_cast<QPushButton *>(w)) {
             c->setProperty("rgb",value.toString()); c->setText("#" + value.toString());
-            c->setStyleSheet("background-color:#" + value.toString());
+            c->setStyleSheet(colorChipStyle(QColor("#"+value.toString())));
         }
     }
     m_loading = false;
     const auto t = m_telemetry;
-    m_info->setText(QString("Время на часах: %1 | Датчик: %2 | Ночной режим: %3 | IP: %4")
+    m_info->setText(t.isEmpty()?QString("Предпросмотр работает и без подключения. Подключите часы, чтобы прочитать их состояние."):QString("На часах %1\nДатчик: %2 · Ночной режим: %3\nIP: %4")
                    .arg(t.value("time").toString()).arg(t.value("adc").toInt())
                    .arg(t.value("night").toInt() ? "активен" : "не активен").arg(t.value("ip").toString()));
 }
@@ -392,6 +518,7 @@ void MainWindow::apply() {
     if (m_clock->isBusy()) { QTimer::singleShot(100, this, &MainWindow::apply); return; }
     QStringList commands;
     m_sent=m_dirty;
+    for(auto it=m_dirty.begin();it!=m_dirty.end();++it)if(it.value().toUtf8().size()>80){commands<<"state";break;}
     for (auto it = m_dirty.begin(); it != m_dirty.end(); ++it) commands << "set " + it.key() + " " + it.value();
     commands << "save" << "state";
     m_applying = true; m_apply->setEnabled(false); m_clock->send(commands);
@@ -403,22 +530,28 @@ void MainWindow::poll() {
     if(!m_dirty.isEmpty()) { if(!m_autoSaveBlocked && !m_debounce->isActive()) apply(); return; }
     if(m_disconnectRequested || m_closing) { m_stopping=true; m_clock->send({"stop"}); return; }
     if(m_wifiJoinRequested) { m_wifiJoinRequested=false; m_clock->send({"wifi_connect"}); return; }
+    if(m_scanRequested){m_scanRequested=false;m_scanSending=true;m_wifiScanning=true;m_clock->send({"wifi_scan","state"});return;}
     if(!m_timeSynced) {
         m_timeSynced=true;
+        if(m_telemetry.value("synced").toInt())return;
         m_clock->send({QString("time %1 %2").arg(QDateTime::currentSecsSinceEpoch()).arg(m_desired.value("gmt").toInt()),"save","state"});
         return;
     }
+    if(m_wifiScanning){if(m_lastState.elapsed()>1000)m_clock->send({"state"});return;} // Poll scan completion, but never stream pixels during it.
+    if(!m_feedCommands.isEmpty()){m_clock->send({m_feedCommands.takeFirst(),"state"});return;}
     if(m_lastState.elapsed()>1000) { m_clock->send({"state"}); return; }
+    if(m_feedEditing||m_desired.value("netData").toInt()){if(m_lastFrame.elapsed()>250)m_clock->send({"frame"});return;}
     renderPreview();
     m_clock->sendPixels(m_raw);
 }
 
 void MainWindow::persistProfile() {
-    QJsonObject profile=m_desired; profile.remove("pass");
+    QJsonObject profile=m_desired; profile.remove("pass");profile.remove("apPass");
     profileStore().setValue("profile",QJsonDocument(profile).toJson(QJsonDocument::Compact));
 }
 
 void MainWindow::renderPreview() {
+    if(m_clock->isReady()&&(m_feedEditing||m_desired.value("netData").toInt()))return;
     auto v=[this](const char *key,int fallback=0) { return m_desired.value(key).toInt(fallback); };
     ClockParameters p;
     p.drawDigits=v("drawDigits");const QByteArray art=m_artScenes.value(v("drawSlot"));if(artDataValid(art.constData()))artDecode(art.constData(),p.art);

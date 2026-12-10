@@ -129,8 +129,8 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
             }).setNegativeButton("Закрыть",null).show();return true;});
         LinearLayout buttons = new LinearLayout(this); buttons.setPadding(0,dp(4),0,dp(12));
         buttonBar=buttons;
-        Button networks = button("Wi-Fi", buttons); networks.setOnClickListener(view -> ensureAutoConnection(true));
-        networks.setContentDescription("Подключиться к BallClock автоматически. Удерживайте для ручного выбора сети.");
+        Button networks = button("Wi-Fi", buttons); networks.setOnClickListener(view -> showClockWifiMenu());
+        networks.setContentDescription("Подключение к BallClock и пароль сети. Удерживайте для системного выбора сети.");
         networks.setOnLongClickListener(view->{openWifi();return true;});
         Button reload = button("Обновить", buttons); reload.setOnClickListener(view -> { selectWifi(); reloadPage(); });
         save = button("Сохранить", buttons); save.setEnabled(false);
@@ -250,6 +250,25 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
         button.setBackground(rounded(0xff172230,22,false)); button.setMinHeight(0); button.setMinimumHeight(0);
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(44),1); params.setMarginEnd(dp(6));
         parent.addView(button,params); return button;
+    }
+    private void showClockWifiMenu(){
+        new AlertDialog.Builder(this).setTitle("BallClock · подключение")
+            .setItems(new String[]{"Подключиться к BallClock","Пароль сети BallClock","Системные настройки Wi-Fi"},(dialog,index)->{
+                if(index==0)ensureAutoConnection(true);else if(index==1)showClockApPassword();else openWifi();
+            }).show();
+    }
+    private void showClockApPassword(){
+        android.widget.LinearLayout body=new android.widget.LinearLayout(this);body.setOrientation(android.widget.LinearLayout.VERTICAL);body.setPadding(dp(20),dp(8),dp(20),dp(8));
+        android.widget.TextView note=new android.widget.TextView(this);note.setText("Пароль уже настроенной сети BallClock. Это НЕ изменение пароля часов: его меняют во вкладке «Сеть». На телефоне пароль хранится зашифрованно. Для Android 8/9 ранее сохранённую сеть иногда нужно обновить в системных настройках.");body.addView(note);
+        android.widget.CheckBox open=new android.widget.CheckBox(this);open.setText("BallClock без пароля");String stored=new ClockApCredentials(this).load();open.setChecked(stored!=null&&stored.isEmpty());body.addView(open);
+        android.widget.EditText input=new android.widget.EditText(this);input.setHint("Пароль точки BallClock: 8–63 символа");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(63)});input.setEnabled(!open.isChecked());body.addView(input);open.setOnCheckedChangeListener((button,value)->input.setEnabled(!value));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Пароль для подключения к BallClock").setView(body).setPositiveButton("Сохранить и подключиться",null).setNegativeButton("Отмена",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
+            String password=open.isChecked()?"":input.getText().toString();
+            if(!ApPasswordPolicy.valid(password)||!open.isChecked()&&password.isEmpty()){input.setError("Нужно 8–63 печатных ASCII-символа");return;}
+            try{new ClockApCredentials(this).save(password);}catch(Exception error){input.setError("Не удалось зашифровать и сохранить пароль. Используйте системные настройки Wi-Fi.");return;}
+            input.setText("");clockWifi.release();dialog.dismiss();ensureAutoConnection(true);
+        }));dialog.show();
     }
     private void openWifi() {
         try {

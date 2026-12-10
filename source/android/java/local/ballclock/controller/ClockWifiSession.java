@@ -18,7 +18,7 @@ import android.os.Looper;
 import java.util.List;
 import java.util.ArrayDeque;
 
-/** Exact-SSID, foreground-scoped connection. No passwords or previous SSIDs stored. */
+/** Exact-SSID, foreground-scoped connection. AP credential is encrypted separately. */
 final class ClockWifiSession {
     interface Listener { void onWifiSessionChanged(); }
     private final Context app;
@@ -33,6 +33,7 @@ final class ClockWifiSession {
     private boolean legacy,legacySwitched,temporaryProfile,enabledRadio;
     private int generation,previousId=-1,clockId=-1;
     private String message="";
+    private String apPassword="";
     private final ArrayDeque<String> events=new ArrayDeque<>();
     private void event(String text){if(events.size()>=24)events.removeFirst();events.addLast(android.os.SystemClock.uptimeMillis()+" "+text);}
     String diagnostics(){StringBuilder result=new StringBuilder();for(String entry:events)result.append(entry).append('\n');return result.toString();}
@@ -65,6 +66,8 @@ final class ClockWifiSession {
         if(manager==null){setMessage("Wi-Fi недоступен на этом устройстве.");return;}
         if(active&&force&&network==null&&Build.VERSION.SDK_INT>=29)cleanup();
         if(active || (attempted&&!force))return;
+        apPassword=new ClockApCredentials(app).load();
+        if(apPassword==null){setMessage("Не удалось прочитать защищённый пароль. Wi-Fi → Пароль сети BallClock: введите его заново.");return;}
         attempted=true;requesting=true;active=true;awaitingApproval=Build.VERSION.SDK_INT>=29;network=null;
         event("request BallClock");
         setMessage(Build.VERSION.SDK_INT>=29?"Подтвердите подключение к BallClock в системном окне Android.":"Подключаемся к BallClock…");
@@ -75,13 +78,15 @@ final class ClockWifiSession {
         catch(RuntimeException error){fail("Автоподключение недоступно. Удерживайте Wi-Fi для ручного выбора сети.");}
     }
     private void startModern(final int token) {
+        WifiNetworkSpecifier.Builder specifier=new WifiNetworkSpecifier.Builder().setSsid("BallClock");
+        if(!apPassword.isEmpty())specifier.setWpa2Passphrase(apPassword);
         NetworkRequest request=new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .setNetworkSpecifier(new WifiNetworkSpecifier.Builder().setSsid("BallClock").build()).build();
+                .setNetworkSpecifier(specifier.build()).build();
         callback=new ConnectivityManager.NetworkCallback(){
             @Override public void onAvailable(Network value){if(current(token))acquired(value);}
             @Override public void onLost(Network value){if(current(token)&&value.equals(network)){event("Android reported network lost; request retained");network=null;requesting=true;setMessage("Связь с BallClock потеряна. Android восстанавливает подключение…");}}
-            @Override public void onUnavailable(){if(current(token))fail("Подключение не подтверждено или BallClock недоступна. Нажмите Wi-Fi для повтора.");}
+            @Override public void onUnavailable(){if(current(token))fail("BallClock недоступна или неверен пароль. Wi-Fi → Пароль сети BallClock, затем повторите подключение.");}
         };
         connectivity.requestNetwork(request,callback,handler,30000);
     }
@@ -122,10 +127,10 @@ final class ClockWifiSession {
         List<WifiConfiguration> profiles=manager.getConfiguredNetworks();
         if(profiles==null){fail("Android не предоставил список сетей. Используйте ручное подключение.");return;}
         if(profiles!=null)for(WifiConfiguration profile:profiles)if("\"BallClock\"".equals(profile.SSID)) {
-            if(!profile.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.NONE)){fail("Сохранённая сеть BallClock защищена паролем. Проверьте её вручную.");return;}
+            if(profile.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.NONE)!=apPassword.isEmpty()){fail("Защита сохранённой сети BallClock отличается. Обновите её в системных настройках Wi-Fi.");return;}
             clockId=profile.networkId;break;
         }
-        if(clockId<0){WifiConfiguration profile=new WifiConfiguration();profile.SSID="\"BallClock\"";profile.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE);clockId=manager.addNetwork(profile);temporaryProfile=clockId>=0;}
+        if(clockId<0){WifiConfiguration profile=new WifiConfiguration();profile.SSID="\"BallClock\"";if(apPassword.isEmpty())profile.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE);else{profile.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK);profile.preSharedKey=ApPasswordPolicy.quote(apPassword);}clockId=manager.addNetwork(profile);temporaryProfile=clockId>=0;}
         if(clockId<0){fail("Android не разрешил добавить BallClock. Удерживайте Wi-Fi для ручного выбора.");return;}
         legacySwitched=previousId!=clockId;
         if(legacySwitched){manager.disconnect();if(!manager.enableNetwork(clockId,true)){fail("Не удалось выбрать BallClock.");return;}manager.reconnect();}
@@ -163,5 +168,6 @@ final class ClockWifiSession {
             }catch(RuntimeException ignored){/* Manual Wi-Fi selection remains available. */}
         }
         legacy=false;legacySwitched=false;temporaryProfile=false;enabledRadio=false;previousId=-1;clockId=-1;
+        apPassword="";
     }
 }

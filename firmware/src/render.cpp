@@ -3,6 +3,10 @@
 #include "font_4x5.h"
 #include "geometry.h"
 #include "artcodec.h"
+#include "feedcodec.h"
+#include "infotext.h"
+
+FeedOverlay InfoOverlay;
 
 namespace {
 // ---- Константы раскладки и анимации ----
@@ -135,6 +139,15 @@ CRGB background(const CRGBPalette16& pal, float ca, float sa, float x, float y,
 }
 
 void drawFrame(CRGB* leds, uint8_t h, uint8_t m, uint32_t ms, bool timeOk, bool nightActive) {
+  if(InfoOverlay.active){
+    const int start=infoTextStart(InfoOverlay.text,geo::W,InfoOverlay.elapsed,InfoOverlay.duration);
+    uint64_t mask[INFO_GLYPH_HEIGHT];infoRaster(InfoOverlay.text,S.font==FS_4X5?2:1,start,mask);
+    const CRGB fg=nightActive?CRGB(S.ncolor):InfoOverlay.stale?CRGB(255,140,0):CRGB(S.color);
+    for(int i=0;i<geo::LED_COUNT;++i){const int row=geo::ledRow[i]-1;bool lit=false;
+      if(row>=0&&row<INFO_GLYPH_HEIGHT)lit=mask[row]&(uint64_t(1)<<geo::ledX[i]);
+      leds[i]=lit?fg:CRGB::Black;
+    }return;
+  }
   const uint8_t style = S.bmode==BG_DRAW && !S.drawDigits ? FS_NONE : S.font;
   const uint32_t key = maskKey(h, m, style, S.lead, timeOk);
   if (key != lastKey) { buildMask(h, m, style, S.lead, timeOk); lastKey = key; }

@@ -114,7 +114,7 @@ void UsbClock::sendNext() {
         close(); emit failure("Неполная запись COM"); return;
     }
     if (m_pending != "frame" && m_pending != "state" && !m_pending.startsWith("pixels "))
-        emit message(m_pending.startsWith("set pass ") ? "> set pass [скрыто]" : "> " + QString::fromUtf8(m_pending));
+        emit message((m_pending.startsWith("set pass ")||m_pending.startsWith("set apPass ")||m_pending.startsWith("ap_password ")) ? "> пароль [скрыто]" : "> " + QString::fromUtf8(m_pending));
     m_deadline.restart();
 }
 
@@ -149,7 +149,7 @@ void UsbClock::handleLine(const QByteArray &bytes) {
     }
     const bool status = m_pending == "?" && line.startsWith("A0=") && line.contains("IP=");
     const bool pixelsAck=m_pending.startsWith("pixels ") && line=="ok pixels";
-    const bool ack = pixelsAck || telemetryAck || ((m_pending.startsWith("art ") || m_pending.startsWith("set ") || m_pending.startsWith("time ") || m_pending=="save" || m_pending=="stop" || m_pending=="wifi_connect") && line == "ok") || status ||
+    const bool ack = pixelsAck || telemetryAck || ((m_pending.startsWith("ap_password ") || m_pending.startsWith("feed ") || m_pending.startsWith("art ") || m_pending.startsWith("set ") || m_pending.startsWith("time ") || m_pending=="save" || m_pending=="stop" || m_pending=="wifi_connect" || m_pending=="wifi_scan") && line == "ok") || status ||
         (m_pending.startsWith("T ") && QString::fromUtf8(line).contains("время установлено"));
     if (line.contains(QString("неизвестный ключ").toUtf8()) || line.startsWith("error ")) {
         m_pending.clear(); m_queue.clear(); emit failure("Прошивка отвергла настройку. Применение прервано."); return;
@@ -188,13 +188,13 @@ void UsbClock::tick() {
             const auto line = m_rx.left(pos); m_rx.remove(0, pos + 1); handleLine(line);
             if (!isOpen()) return;
         }
-        if (m_rx.size() > 8192) m_rx.clear();
+        if (m_rx.size() > 12288) m_rx.clear(); // bounded state includes feed values/city results plus selected drawing
     }
     if (m_starting && m_deadline.elapsed() >= 2500) {
         m_starting = false; m_handshakeAttempts = 1; m_queue.enqueue("?"); sendNext();
     } else if (!m_ready && m_pending == "?" && m_deadline.elapsed() > 2000 && m_handshakeAttempts < 4) {
         ++m_handshakeAttempts; m_pending.clear(); m_queue.enqueue("?"); sendNext();
-    } else if (!m_pending.isEmpty() && m_deadline.elapsed() > 3500) {
+    } else if (!m_pending.isEmpty() && m_deadline.elapsed() > (m_pending.startsWith("pixels ")?3500:12000)) {
         const QString command = QString::fromUtf8(m_pending);
         const bool wasReady = m_ready;
         close();
