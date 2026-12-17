@@ -65,6 +65,7 @@ const Field FIELDS[] = {
   // WiFi
   {"apOnly",  K_BOOL,  &S.apOnly,  0, 0,    0, false},
   {"showIp",  K_BOOL,  &S.showIp,  0, 0,    0, false},
+  {"wifiCompat", K_BOOL, &S.wifiCompat, 0, 0, 0, false},
   {"ssid",    K_STR,   S.ssid,     0, 0, sizeof(S.ssid), false},
   {"pass",    K_STR,   S.pass,     0, 0, sizeof(S.pass), true},
   {"ssid2",   K_STR,   S.ssid2,    0, 0, sizeof(S.ssid2), false},

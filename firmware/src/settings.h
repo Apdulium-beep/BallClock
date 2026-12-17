@@ -38,6 +38,7 @@ struct Settings {
   // WiFi
   bool     apOnly = true;       // прямое управление через точку BallClock
   bool     showIp = true;
+  bool     wifiCompat = true;
   char     ssid[33] = "";
   char     pass[65] = "";
   char     ssid2[33] = "";
