@@ -11,6 +11,9 @@
 #include "art.h"
 #include "infofontstorage.h"
 #include "feeds.h"
+#include <Updater.h>
+#include <BearSSLHelpers.h>
+#include "ota_public.h"
 
 static ESP8266WebServer server(80);
 
@@ -49,8 +52,53 @@ static void sendState() {
   server.send(200, "application/json", clockStateJson());
 }
 
+static bool acceptingImage = false;
+static bool imageReady = false;
+static uint32_t rebootAt = 0;
+static size_t uploadSize = 0;
+
+static void receiveFirmware() {
+  HTTPUpload &part = server.upload();
+  if (part.status == UPLOAD_FILE_START) {
+    acceptingImage = false;
+    imageReady = false;
+    const String origin = server.header("Origin");
+    const String id = server.header("X-BallClock-Client");
+    const long size = server.header("X-BallClock-Size").toInt();
+    if (rebootAt || !id.length() || id.length() > 64 || !clockControlAllowed(clientId()) ||
+        (origin.length() && origin != "http://" + server.hostHeader()) ||
+        part.name != "firmware" || size < 4096 || size > 1044724) return;
+    static BearSSL::PublicKey key(OTA_KEY);
+    static BearSSL::HashSHA256 hash;
+    static BearSSL::SigningVerifier verifier(&key);
+    if (!key.isRSA() || verifier.length() != 256) return;
+    Update.installSignature(&hash, &verifier);
+    uploadSize = size;
+    acceptingImage = settingsSaveNow() && Update.begin(uploadSize, U_FLASH);
+  } else if (acceptingImage && part.status == UPLOAD_FILE_WRITE) {
+    if ((!part.totalSize && part.buf[0] != 0xe9) ||
+        part.totalSize + part.currentSize > uploadSize ||
+        Update.write(part.buf, part.currentSize) != part.currentSize) {
+      Update.end(false);
+      acceptingImage = false;
+    }
+  } else if (acceptingImage && part.status == UPLOAD_FILE_END) {
+    acceptingImage = false;
+    imageReady = Update.end(false) && part.totalSize == uploadSize;
+  } else if (acceptingImage && part.status == UPLOAD_FILE_ABORTED) {
+    Update.end(false);
+    acceptingImage = false;
+  }
+}
+
 void webBegin() {
-  server.collectHeaders("Origin","X-BallClock-Client");
+  server.collectHeaders("Origin","X-BallClock-Client","X-BallClock-Size");
+  server.on("/api/v1/update", HTTP_POST, []() {
+    if (!imageReady) { apiError(400, "invalid_image_or_signature"); return; }
+    imageReady = false;
+    server.send(200, "application/json", F("{\"ok\":true,\"rebooting\":true}"));
+    rebootAt = millis() + 1200;
+  }, receiveFirmware);
   server.on("/", HTTP_GET, []() {
     server.sendHeader("Content-Encoding", "gzip");
     server.sendHeader("Cache-Control", "no-cache");
@@ -68,6 +116,21 @@ void webBegin() {
   server.on("/api/v1/feeds/refresh",HTTP_POST,[](){if(!apiWriteAllowed())return;feedsRefresh();server.send(200,"application/json",F("{\"ok\":true}"));});
   server.on("/api/v1/feeds/search",HTTP_POST,[](){if(!apiWriteAllowed())return;if(!feedsSearch(server.arg("q"))){apiError(400,"search_disabled_or_busy");return;}server.send(200,"application/json",F("{\"ok\":true}"));});
   server.on("/api/v1/feeds/show",HTTP_POST,[](){if(!apiWriteAllowed())return;const String id=server.arg("id");char *end=nullptr;long n=strtol(id.c_str(),&end,10);if(!id.length()||!end||*end||!feedsPreview(n)){apiError(400,"screen_unavailable");return;}server.send(200,"application/json",F("{\"ok\":true}"));});
+  server.on("/api/v1/font", HTTP_GET, []() {
+    String data;
+    data.reserve(INFO_CUSTOM_SIZE);
+    for (const char *c = infofont::KEYS; *c; ++c) {
+      uint16_t rows[INFO_GLYPH_HEIGHT];
+      infoGlyphRows(*c, 2, rows);
+      for (uint16_t mask : rows) {
+        char hex[4];
+        snprintf(hex, sizeof(hex), "%03x", unsigned(mask));
+        data += hex;
+      }
+    }
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json", String("{\"data\":\"") + data + "\"}");
+  });
   server.on("/api/v1/font", HTTP_POST, []() {
     if (!apiWriteAllowed()) return;
     const String data = server.arg("data");
@@ -209,4 +272,7 @@ void webBegin() {
   server.begin();
 }
 
-void webTick() { server.handleClient(); }
+void webTick() {
+  if (!rebootAt) server.handleClient();
+  else if (int32_t(millis() - rebootAt) >= 0) ESP.restart();
+}
