@@ -19,7 +19,12 @@ public:
     bool canStream() const override { return m_ready && m_protocol>=3; }
     bool sendPixels(const QByteArray &rgb) override;
     void send(const QStringList &commands) override;
+    void installFirmware(const QByteArray &image);
+    QString host() const { return m_base.host(); }
     static QByteArray form(const QList<QPair<QString,QString>> &fields);
+signals:
+    void updateProgress(int percent);
+    void rebooting();
 private:
     void next();
     void request(const QString &path,const QByteArray &body={},bool post=false);

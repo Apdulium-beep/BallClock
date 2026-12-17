@@ -20,7 +20,7 @@ static bool waitFor(const std::function<bool()> &test,int milliseconds=3000) {
 class FakeClock : public QTcpServer {
 public:
     QJsonObject settings{{"font",1},{"bright",100},{"apOnly",1},{"ssid","Saved home"}};
-    QByteArray receivedRgb;
+    QByteArray receivedRgb, updateBody;
     QString receivedPassword,client;
     QString receivedApPassword;int apPasswordChanges=0;bool apSaveFailed=false;
     QString fontData;
@@ -80,6 +80,9 @@ public:
         } else if(path=="/api/v1/save") {
             if(failSave) { status=500; response=QJsonObject{{"ok",false},{"error","save_failed"}}; }
             else { ++saves;response.insert("saved",true); }
+        } else if(path=="/api/v1/update") {
+            updateBody=body;
+            response.insert("rebooting",true);
         } else if(path=="/api/v1/font") {
             fontData=form.queryItemValue("data");response.insert("saved",fontSaved);
         } else if(path=="/api/v1/art") {

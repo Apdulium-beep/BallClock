@@ -31,6 +31,14 @@ int main(int argc,char **argv) {
     clock.send({"font put " + fontData});
     if (!waitFor([&]{return errors == 1;}) || completed != fontBefore + 1) return 14;
     errors = 0;
+    bool reboot=false;
+    QObject::connect(&clock,&WifiClock::rebooting,[&]{reboot=true;});
+    QByteArray image(4096, char(42));
+    image[0]=char(0xe9);
+    image.append(QByteArray::fromHex("00010000"));
+    clock.installFirmware(image);
+    if (!waitFor([&]{return reboot;}) || !server.updateBody.contains(image) || clock.isReady()) return 15;
+    if (!clock.open(address) || !waitFor([&]{return clock.isReady()&&!clock.isBusy();})) return 16;
     server.failSave=true;const int oldCompleted=completed,oldStates=server.states;
     clock.send({"set bright 120","save","state"});
     if(!waitFor([&]() { return errors==1; }) || completed!=oldCompleted || server.states!=oldStates || clock.isBusy()) return 6;

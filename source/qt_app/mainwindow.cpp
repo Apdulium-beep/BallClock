@@ -1,4 +1,12 @@
 #include "mainwindow.h"
+#include <QUdpSocket>
+#include <QNetworkDatagram>
+#include <QNetworkInterface>
+#include <QFileDialog>
+#include <QProgressBar>
+#include <QDesktopServices>
+#include <QVersionNumber>
+#include <QProcess>
 #include "pcrenderer.h"
 #include <QCheckBox>
 #include <QColorDialog>
@@ -55,7 +63,7 @@ struct Field { const char *key; const char *label; char type; int lo = 0; int hi
 }
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbClock(this)),m_wifi(new WifiClock(this)),m_clock(m_usb) {
-    applyBallClockTheme();setWindowTitle("BallClock 2.0 — управление часами");resize(1120,860);setMinimumSize(680,600);
+    applyBallClockTheme();setWindowTitle("BallClock 3.0 — управление часами");resize(1120,860);setMinimumSize(680,600);
     auto *body=new QWidget;body->setObjectName("appBody");setCentralWidget(body);
     auto *layout=new QVBoxLayout(body);layout->setContentsMargins(22,18,22,16);layout->setSpacing(14);
     auto *header=new QHBoxLayout;auto *brandLayout=new QVBoxLayout;brandLayout->setSpacing(2);
@@ -83,13 +91,30 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
     auto *connectionActions=new QHBoxLayout;connectionActions->setSpacing(8);
     auto *refresh = new QPushButton("Обновить порты");connectionActions->addWidget(refresh);
     m_connect = new QPushButton("Подключить USB");m_connect->setObjectName("connectButton");m_connect->setProperty("primary",true);connectionActions->addWidget(m_connect,1);connectionLayout->addLayout(connectionActions);
-    m_status = new QLabel("Подключите часы по USB или по IP в локальной сети.");m_status->setProperty("role","hint");m_status->setTextFormat(Qt::PlainText);m_status->setWordWrap(true);connectionLayout->addWidget(m_status);
+    m_status = new QLabel("Ищем BallClock в домашней сети. Для первого подключения выберите «Настроить новые часы».");m_status->setProperty("role","hint");m_status->setTextFormat(Qt::PlainText);m_status->setWordWrap(true);connectionLayout->addWidget(m_status);
+    auto *setup = new QPushButton("Настроить новые часы");
+    connectionLayout->addWidget(setup);
+    connect(setup, &QPushButton::clicked, this, [this] {
+        if (m_clock->isReady()) {
+            m_tabs->setCurrentIndex(4);
+            return;
+        }
+        if (m_wifi->isOpen()) m_wifi->close();
+        m_connectionMode->setCurrentIndex(1);
+        m_autoConnect = true;
+        m_networkAddress->setText("192.168.4.1");
+        m_status->setText("Выберите Wi-Fi BallClock. После подключения откроется настройка сети.");
+        QDesktopServices::openUrl(QUrl("ms-availablenetworks:"));
+    });
     m_sidebarLayout->addWidget(connection);m_sidebarLayout->addStretch();m_workspaceLayout->addWidget(m_sidebarScroll);
     m_controls = new QWidget;m_controls->setObjectName("settingsPanel");auto *controls = new QVBoxLayout(m_controls);controls->setContentsMargins(0,0,0,0);
     buildSettings(controls);m_workspaceLayout->addWidget(m_controls,1);
     auto *sync = new QPushButton("Синхронизировать дату и время с ПК");sync->setObjectName("syncTime");sync->setProperty("action",true);m_pageLayouts[2]->insertWidget(m_pageLayouts[2]->count()-1,sync);
     auto *joinWifi=new QPushButton("Применить режим Wi-Fi / подключить");joinWifi->setProperty("action",true);m_pageLayouts[4]->insertWidget(m_pageLayouts[4]->count()-1,joinWifi);
     joinWifi->setObjectName("applyWifiMode");
+    auto *upgrade = new QPushButton("Обновление прошивки");
+    m_pageLayouts[4]->insertWidget(m_pageLayouts[4]->count()-1, upgrade);
+    connect(upgrade, &QPushButton::clicked, this, &MainWindow::editFirmware);
     auto *saveCard=new QFrame;saveCard->setObjectName("saveCard");auto *saveLayout=new QHBoxLayout(saveCard);saveLayout->setContentsMargins(16,12,16,12);saveLayout->setSpacing(18);
     auto *saveCopy=new QVBoxLayout;saveCopy->setSpacing(3);auto *saveTitle=new QLabel("Настройки сохраняются автоматически");saveTitle->setWordWrap(true);saveCopy->addWidget(saveTitle);
     auto *saveHint=new QLabel("После отключения приложения часы продолжат работу.");saveHint->setWordWrap(true);saveHint->setProperty("role","hint");saveCopy->addWidget(saveHint);saveLayout->addLayout(saveCopy,1);
@@ -119,10 +144,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
         m_clock=index==0 ? static_cast<ClockTransport *>(m_usb) : static_cast<ClockTransport *>(m_wifi);
         refresh->setEnabled(index==0); updateConnectionUi();
     });
-    m_connectionMode->setCurrentIndex(profileStore().value("connectionMode",0).toInt()==1 ? 1 : 0);
+    m_connectionMode->setCurrentIndex(1);
     updateConnectionUi();
     connect(refresh, &QPushButton::clicked, this, &MainWindow::refreshPorts);
     connect(m_connect, &QPushButton::clicked, this, [this]() {
+        m_autoConnect = !m_clock->isOpen();
         if (m_clock->isOpen()) { m_disconnectRequested=true; apply(); return; }
         const QString endpoint=m_clock==m_usb ? m_ports->currentText() : m_networkAddress->text();
         if (endpoint.trimmed().isEmpty()) { log("Не указан COM-порт или IP часов"); return; }
@@ -195,7 +221,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
     connect(joinWifi,&QPushButton::clicked,this,[this]() {
         if(!m_clock->isReady()) { log("Сначала подключитесь к часам по USB или IP."); return; }
         if(!m_desired.value("apOnly").toInt() && m_desired.value("ssid").toString().isEmpty()) { log("Введите SSID и пароль в разделе Wi-Fi."); return; }
+        if (!m_desired.value("ssid").toString().isEmpty() && m_desired.value("apOnly").toInt())
+            changed("apOnly","0");
         stageWifiPassword();
+        m_joining = true;
         m_wifiJoinRequested=true; apply();
         log(m_desired.value("apOnly").toInt() ? "Будет включена точка BallClock с сохранённой настройкой защиты. Подключите ПК к ней и используйте IP 192.168.4.1." : "Настройки Wi-Fi будут сохранены; затем часы подключатся к роутеру. Новый IP появится в состоянии часов.");
     });
@@ -206,6 +235,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
     auto *renderTimer=new QTimer(this); renderTimer->setInterval(33);
     connect(renderTimer,&QTimer::timeout,this,&MainWindow::renderPreview); renderTimer->start();
     adoptState(QJsonObject{{"s",m_desired},{"t",QJsonObject{}}});
+    if (!qEnvironmentVariableIsSet("BALLCLOCK_PROFILE_FILE")) setupWireless();
     log("Изменения автоматически передаются на часы и сохраняются. После отключения остаются последние подтверждённые параметры.");
 }
 
@@ -386,6 +416,167 @@ void MainWindow::editApPassword(){
     if(QMessageBox::question(this,"Применить защиту BallClock?",dialog.password.isEmpty()?"Точка BallClock станет доступна БЕЗ пароля. Продолжить?":"Пароль будет сохранён в часах. Устройства отключатся от точки BallClock; подключитесь к ней с новым паролем. Продолжить?")!=QMessageBox::Yes)return;
     if(!m_clock->isReady()||m_clock->isBusy()){log("Соединение изменилось; повторите настройку пароля точки.");return;}
     m_apPasswordApplying=true;m_clock->send({"ap_password "+dialog.password});dialog.password.fill(QChar(0));
+}
+
+void MainWindow::setupWireless() {
+    auto *socket = new QUdpSocket(this);
+    socket->bind(QHostAddress::AnyIPv4, 0);
+    auto *timer = new QTimer(this);
+    auto search = [this, socket] {
+        if (!m_autoConnect || m_clock != m_wifi || m_wifi->isOpen() || m_closing) return;
+        for (const auto &iface : QNetworkInterface::allInterfaces()) {
+            if (!iface.flags().testFlag(QNetworkInterface::IsRunning)) continue;
+            for (const auto &entry : iface.addressEntries()) {
+                if (entry.ip().isPrivateUse() && !entry.broadcast().isNull())
+                    socket->writeDatagram("BALLCLOCK/3", entry.broadcast(), 4210);
+            }
+        }
+    };
+    connect(socket, &QUdpSocket::readyRead, this, [this, socket] {
+        while (socket->hasPendingDatagrams()) {
+            const auto packet = socket->receiveDatagram();
+            if (!m_autoConnect || m_clock != m_wifi || m_wifi->isOpen() ||
+                packet.senderPort() != 4210 || packet.data() != "BALLCLOCK/3" ||
+                !packet.senderAddress().isPrivateUse()) continue;
+            const QString ip = packet.senderAddress().toString();
+            m_networkAddress->setText(ip);
+            m_wifi->open(ip);
+        }
+    });
+    connect(timer, &QTimer::timeout, this, search);
+    connect(timer, &QTimer::timeout, this, [this] {
+        if (!m_autoConnect || m_clock != m_wifi || m_wifi->isOpen() || m_closing) return;
+        const QString host = m_networkAddress->text().trimmed();
+        if (host == "192.168.4.1" || QHostAddress(host).isPrivateUse() || host == "ballclock.local")
+            QTimer::singleShot(700,this,[this,host] {
+                if (m_autoConnect && m_clock==m_wifi && !m_wifi->isOpen() && !m_closing)
+                    m_wifi->open(host);
+            });
+    });
+    timer->start(3500);
+    QTimer::singleShot(0,this,search);
+    connect(m_wifi, &ClockTransport::stateReceived, this, [this](const QJsonObject &state) {
+        const auto t = state.value("t").toObject();
+        if (t.value("ap").toInt() && t.value("wifi").toInt()!=2 && !m_joining &&
+            !m_wifiScanning && !m_scanRequested && m_scanStatus->property("started").isNull()) {
+            m_scanStatus->setProperty("started", true);
+            m_tabs->setCurrentIndex(4);
+            m_scanRequested = true;
+        }
+        if (t.value("wifi").toInt()==2 && t.value("internet").toInt()) {
+            const QString ip=t.value("ip").toString();
+            if (!QHostAddress(ip).isPrivateUse()) return;
+            profileStore().setValue("clockAddress",ip);
+            m_joining = false;
+            if (m_wifi->host()=="192.168.4.1" && ip!=m_wifi->host() && m_networkAddress->text()!=ip) {
+                m_networkAddress->setText(ip);
+                m_scanStatus->setText("Интернет доступен. Возвращаемся в домашнюю сеть…");
+                m_autoConnect = true;
+                const QString ssid=state.value("s").toObject().value("ssid").toString();
+                if (!ssid.isEmpty()) {
+                    auto *join = new QProcess(this);
+                    connect(join, &QProcess::finished, join, &QObject::deleteLater);
+                    join->start("netsh.exe", {"wlan","connect","name="+ssid});
+                }
+            }
+        } else if (m_joining) {
+            m_scanStatus->setText(t.value("wifi").toInt()==2 ? "Подключено к роутеру. Проверяем интернет…" :
+                                  "Ожидаем подключения. Проверьте имя сети и пароль.");
+        }
+    });
+}
+
+void MainWindow::editFirmware() {
+    if (m_clock!=m_wifi || !m_wifi->isReady()) {
+        QMessageBox::information(this,"Обновление","Подключитесь к часам по Wi-Fi.");
+        return;
+    }
+    QScopedValueRollback<bool> editing(m_artEditing,true);
+    QDialog dialog(this);
+    dialog.setWindowTitle("Обновление прошивки BallClock");
+    auto *layout=new QVBoxLayout(&dialog);
+    auto *status=new QLabel("Установленная версия " + m_firmwareVersion);
+    status->setWordWrap(true);
+    status->setMinimumWidth(390);
+    auto *check=new QPushButton("Проверить обновления на GitHub");
+    auto *file=new QPushButton("Выбрать файл OTA");
+    auto *install=new QPushButton("Установить обновление");
+    auto *progress=new QProgressBar;
+    layout->addWidget(status);
+    layout->addWidget(check);
+    layout->addWidget(file);
+    layout->addWidget(progress);
+    layout->addWidget(install);
+    install->setEnabled(false);
+    QByteArray image;
+    QNetworkAccessManager network;
+    network.setTransferTimeout(30000);
+    auto setBusy=[&](bool busy) {
+        check->setEnabled(!busy);
+        file->setEnabled(!busy);
+        install->setEnabled(!busy && !image.isEmpty());
+    };
+    connect(file,&QPushButton::clicked,&dialog,[&] {
+        const QString path=QFileDialog::getOpenFileName(&dialog,"Подписанная прошивка",{},"BallClock OTA (*.bin)");
+        if (path.isEmpty()) return;
+        QFile input(path);
+        image.clear();
+        if (input.open(QIODevice::ReadOnly) && input.size() <= 1044724) image=input.readAll();
+        status->setText(image.isEmpty() ? "Ошибка чтения файла" : QFileInfo(path).fileName());
+        setBusy(false);
+    });
+    connect(check,&QPushButton::clicked,&dialog,[&] {
+        image.clear();
+        setBusy(true);
+        status->setText("Проверяем последнюю версию…");
+        auto *reply=network.get(QNetworkRequest(QUrl("https://api.github.com/repos/Apdulium-beep/BallClock/releases/latest")));
+        connect(reply,&QNetworkReply::finished,&dialog,[&,reply] {
+            auto release=QJsonDocument::fromJson(reply->readAll()).object();
+            reply->deleteLater();
+            QString tag=release.value("tag_name").toString();
+            if (tag.startsWith('v')) tag.remove(0,1);
+            if (release.isEmpty()) {
+                status->setText("Не удалось проверить GitHub. Выберите файл OTA.");
+            } else if (QVersionNumber::fromString(tag)<=QVersionNumber::fromString(m_firmwareVersion)) {
+                status->setText("Обновлений нет. Версия "+m_firmwareVersion);
+            } else {
+                for (auto item:release.value("assets").toArray()) {
+                    auto asset=item.toObject();
+                    QString url=asset.value("browser_download_url").toString();
+                    if (asset.value("name").toString()!="BallClock-ESP8266-OTA-"+tag+".bin" ||
+                        !url.startsWith("https://github.com/Apdulium-beep/BallClock/releases/download/")) continue;
+                    auto *download=network.get(QNetworkRequest(QUrl(url)));
+                    connect(download,&QNetworkReply::finished,&dialog,[&,download,tag] {
+                        if (download->error()==QNetworkReply::NoError) image=download->readAll();
+                        download->deleteLater();
+                        status->setText(image.isEmpty() ? "Ошибка загрузки" : "Доступна версия "+tag);
+                        setBusy(false);
+                    });
+                    return;
+                }
+                status->setText("В релизе отсутствует файл OTA для BallClock.");
+            }
+            setBusy(false);
+        });
+    });
+    connect(install,&QPushButton::clicked,&dialog,[&] {
+        setBusy(true);
+        status->setText("Проверка подписи и установка. Оставьте часы включёнными.");
+        m_wifi->installFirmware(image);
+    });
+    connect(m_wifi,&WifiClock::updateProgress,progress,&QProgressBar::setValue);
+    connect(m_wifi,&ClockTransport::failure,&dialog,[&](const QString &error) {
+        status->setText(error);
+        setBusy(false);
+    });
+    connect(m_wifi,&WifiClock::rebooting,&dialog,[&] {
+        status->setText("Часы приняли прошивку. Ожидаем перезапуска…");
+        m_autoConnect=true;
+        connect(m_wifi,&ClockTransport::stateReceived,&dialog,[&](const QJsonObject &state) {
+            status->setText("Часы подключены. Версия "+state.value("firmware_version").toString());
+        });
+    });
+    dialog.exec();
 }
 
 void MainWindow::editFont() {
@@ -588,7 +779,13 @@ void MainWindow::changed(const QString &key, const QString &value) {
 void MainWindow::adoptState(const QJsonObject &state) {
     m_customFontSupported = state.value("custom_font").toBool();
     const bool fromDevice=state.contains("protocol");
-    if(fromDevice) {
+    if (fromDevice) {
+        m_firmwareVersion = state.value("firmware_version").toString();
+        if (m_clock == m_wifi && m_wifi->isReady()) {
+            for (const auto &key : state.value("s").toObject().keys()) {
+                if (!m_dirty.contains(key)) m_desired.insert(key, state.value("s").toObject().value(key));
+            }
+        }
         m_lastState.restart(); m_state=state.value("s").toObject(); m_telemetry=state.value("t").toObject();
         const auto scan=state.value("scan").toObject();
         m_wifiScanning=scan.value("scanning").toInt()!=0;

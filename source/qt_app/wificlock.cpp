@@ -3,6 +3,7 @@
 #include <QNetworkRequest>
 #include <QNetworkProxy>
 #include <QUuid>
+#include <QHttpMultiPart>
 
 WifiClock::WifiClock(QObject *parent) : ClockTransport(parent),m_client(QUuid::createUuid().toString(QUuid::WithoutBraces)) {
     m_network.setProxy(QNetworkProxy::NoProxy); // never send local clock credentials through a web proxy
@@ -108,6 +109,33 @@ void WifiClock::request(const QString &path,const QByteArray &body,bool post) {
     connect(reply,&QNetworkReply::finished,this,[this,reply]() { finished(reply); });
 }
 
+void WifiClock::installFirmware(const QByteArray &image) {
+    if (!isReady() || isBusy() || image.size() < 4096 || image.size() > 1044724 ||
+        quint8(image.at(0)) != 0xe9 || !image.endsWith(QByteArray::fromHex("00010000"))) {
+        emit failure("Выберите подписанный файл BallClock OTA и дождитесь подключения.");
+        return;
+    }
+    auto *form = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+    QHttpPart part;
+    part.setHeader(QNetworkRequest::ContentDispositionHeader,
+                   "form-data; name=\"firmware\"; filename=\"ballclock.bin\"");
+    part.setHeader(QNetworkRequest::ContentTypeHeader, "application/octet-stream");
+    part.setBody(image);
+    form->append(part);
+    QNetworkRequest request(m_base.resolved(QUrl("/api/v1/update")));
+    request.setRawHeader("X-BallClock-Client", m_client.toUtf8());
+    request.setRawHeader("X-BallClock-Size", QByteArray::number(image.size()));
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(120000);
+    m_pending = "update";
+    auto *reply = m_reply = m_network.post(request, form);
+    form->setParent(reply);
+    connect(reply, &QNetworkReply::uploadProgress, this, [this](qint64 sent, qint64 total) {
+        if (total > 0) emit updateProgress(int(100 * sent / total));
+    });
+    connect(reply, &QNetworkReply::finished, this, [this,reply] { finished(reply); });
+}
+
 void WifiClock::finished(QNetworkReply *reply) {
     if(reply!=m_reply) { reply->deleteLater(); return; }
     m_reply=nullptr;
@@ -123,6 +151,15 @@ void WifiClock::finished(QNetworkReply *reply) {
         return;
     }
     const QString command=m_pending; m_pending.clear();
+    if (command == "update") {
+        if (!json.value("ok").toBool() || !json.value("rebooting").toBool()) {
+            fail("Часы отклонили прошивку.", false);
+            return;
+        }
+        close();
+        emit rebooting();
+        return;
+    }
     if(command=="state" || command=="?") {
         if(!doc.isObject() || json.value("device").toString()!="ballclock" || json.value("api_version").toInt()!=1 ||
            !json.value("s").isObject() || !json.value("t").isObject()) {

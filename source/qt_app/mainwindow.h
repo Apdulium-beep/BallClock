@@ -46,6 +46,11 @@ private:
     void editGradient(bool existing);
     void editDrawing();
     void editFont();
+    void setupWireless();
+    void editFirmware();
+    bool m_autoConnect = true;
+    bool m_joining = false;
+    QString m_firmwareVersion;
     bool m_customFontSupported = false;
     void editInternet();
     void editApPassword();
