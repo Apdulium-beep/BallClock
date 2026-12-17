@@ -1,6 +1,21 @@
 #include "net.h"
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
+#ifdef ARDUINO
+#include <WiFiUdp.h>
+static WiFiUDP discovery;
+static void discoverTick() {
+  const int count = discovery.parsePacket();
+  if (!count) return;
+  char request[16] = {};
+  const int bytes = discovery.read(request, sizeof(request));
+  if (count != 11 || bytes != 11 || memcmp(request, "BALLCLOCK/3", 11)) return;
+  if (discovery.beginPacket(discovery.remoteIP(), discovery.remotePort())) {
+    discovery.print("BALLCLOCK/3");
+    discovery.endPacket();
+  }
+}
+#endif
 #include "config.h"
 #include "settings.h"
 
@@ -129,6 +144,9 @@ void netBegin() {
     ap = false;
     WiFi.begin(S.ssid, S.pass);
   } else startAP(true);
+#ifdef ARDUINO
+  discovery.begin(4210);
+#endif
 }
 
 void netConnect(const char* ssid, const char* pass) {
@@ -149,6 +167,9 @@ void netConnect(const char* ssid, const char* pass) {
 }
 
 void netTick() {
+#ifdef ARDUINO
+  discoverTick();
+#endif
   if(apPasswordPending&&!scanning&&int32_t(millis()-apPasswordAt)>=0){
     startAP(true);apPasswordPending=!ap;
     if(apPasswordPending)apPasswordAt=millis()+1000;

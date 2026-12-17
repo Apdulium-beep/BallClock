@@ -44,7 +44,58 @@ import org.json.JSONTokener;
 
 /** Adaptive local controller: native LED preview and bundled device-API settings. */
 public final class MainActivity extends Activity implements ClockWifiSession.Listener {
-    private static final String BASE = "http://192.168.4.1";
+    private volatile String clockHost = "192.168.4.1";
+    private boolean discovering, triedSetup;
+    private long nextSearch;
+    private android.webkit.ValueCallback<Uri[]> fileCallback;
+    private static final int PICK_FIRMWARE = 302;
+    private static final String RELEASE_URL = "https://github.com/Apdulium-beep/BallClock/releases/latest";
+
+    private void discoverClock() {
+        final Network network = wifi;
+        if (discovering || network == null || !visible || clockWifi.getNetwork()!=null) return;
+        discovering = true;
+        nextSearch = android.os.SystemClock.elapsedRealtime() + 5000;
+        new Thread(() -> {
+            String address = null;
+            try (java.net.DatagramSocket socket = new java.net.DatagramSocket()) {
+                network.bindSocket(socket);
+                socket.setBroadcast(true);
+                socket.setSoTimeout(1500);
+                byte[] query = "BALLCLOCK/3".getBytes(StandardCharsets.US_ASCII);
+                socket.send(new java.net.DatagramPacket(query, query.length,
+                    java.net.InetAddress.getByName("255.255.255.255"), 4210));
+                java.net.DatagramPacket answer = new java.net.DatagramPacket(new byte[32], 32);
+                socket.receive(answer);
+                if (answer.getPort()==4210 && answer.getAddress().isSiteLocalAddress() &&
+                    "BALLCLOCK/3".equals(new String(answer.getData(),0,answer.getLength(),StandardCharsets.US_ASCII)))
+                    address = answer.getAddress().getHostAddress();
+            } catch (java.io.IOException ignored) {}
+            final String found = address;
+            ui.post(() -> {
+                discovering = false;
+                if (!visible || !network.equals(wifi) || clockWifi.getNetwork()!=null) return;
+                if (found != null) {
+                    if (!clockHost.equals(found) || !pageLoaded) {
+                        clockHost = found;
+                        getPreferences(MODE_PRIVATE).edit().putString("lanHost", found).apply();
+                        reloadPage();
+                    }
+                } else if (!triedSetup && !getPreferences(MODE_PRIVATE).contains("lanHost")) {
+                    triedSetup = true;
+                    ensureAutoConnection(true);
+                }
+            });
+        }, "BallClock discovery").start();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent intent) {
+        super.onActivityResult(requestCode,resultCode,intent);
+        if (requestCode == PICK_FIRMWARE && fileCallback != null) {
+            fileCallback.onReceiveValue(android.webkit.WebChromeClient.FileChooserParams.parseResult(resultCode,intent));
+            fileCallback = null;
+        }
+    }
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ConnectivityManager connectivity;
     private ClockWifiSession clockWifi;
@@ -171,8 +222,23 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
         WebView.setWebContentsDebuggingEnabled(false);
         CookieManager.getInstance().setAcceptCookie(false);
         web.setBackgroundColor(Color.rgb(11,16,24)); web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, android.webkit.ValueCallback<Uri[]> callback,
+                                                        FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try { startActivityForResult(pick, PICK_FIRMWARE); }
+                catch (RuntimeException error) { fileCallback = null; return false; }
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (RELEASE_URL.equals(request.getUrl().toString())) {
+                    openSystemActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+                    return true;
+                }
                 return !trusted(request.getUrl());
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -183,6 +249,9 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
                     try { return new WebResourceResponse("text/html","UTF-8",getAssets().open("mobile.html")); }
                     catch(java.io.IOException error) { return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream("Interface unavailable".getBytes(StandardCharsets.UTF_8))); }
                 }
+                final String url = request.getUrl().toString();
+                if (url.equals("https://api.github.com/repos/Apdulium-beep/BallClock/releases/latest")
+                    || url.startsWith("https://github.com/Apdulium-beep/BallClock/releases/download/")) return null;
                 return trusted(request.getUrl()) ? null : new WebResourceResponse("text/plain", "UTF-8",
                         403, "Local device only", null, new ByteArrayInputStream(new byte[0]));
             }
@@ -234,7 +303,7 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
     }
 
     private boolean trusted(Uri uri) {
-        return "http".equals(uri.getScheme()) && "192.168.4.1".equals(uri.getHost())
+        return "http".equals(uri.getScheme()) && clockHost.equals(uri.getHost())
                 && (uri.getPort() == -1 || uri.getPort() == 80) && uri.getUserInfo() == null;
     }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -278,6 +347,11 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
     private void openSystemActivity(Intent intent){userLeaving=false;intent.addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION);startActivity(intent);}
     private void ensureAutoConnection(boolean force) {
         if(!visible || !resumed || permissionPromptShowing || permissionRequestInFlight)return;
+        if (!force && wifi != null && clockWifi.getNetwork()==null) {
+            discoverClock();
+            return;
+        }
+        if (force) clockHost="192.168.4.1";
         String permission=WifiLeasePolicy.permission(Build.VERSION.SDK_INT);
         if(checkSelfPermission(permission)!=PackageManager.PERMISSION_GRANTED){
             boolean asked=getPreferences(MODE_PRIVATE).getBoolean("wifiPermissionAsked",false);
@@ -338,7 +412,7 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
         ++previewGeneration; ui.removeCallbacks(previewLoop);
         lastFrameSeq=-1;
         if (wifi == null) return;
-        web.loadUrl(BASE + "/");
+        web.loadUrl("http://" + clockHost + "/");
         if(visible)ui.post(previewLoop);
     }
     private void selectWifi() {
@@ -361,20 +435,36 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
             ++previewGeneration; ui.removeCallbacks(previewLoop); if(visible)ui.post(previewLoop);
             pageLoaded = false; save.setEnabled(false);
             status.setText("Нет Wi-Fi. Подключитесь к BallClock; «без интернета» — нормально.");
-        } else reloadPage();
+        } else {
+            clockHost = clockWifi.getNetwork()!=null ? "192.168.4.1" :
+                getPreferences(MODE_PRIVATE).getString("lanHost","192.168.4.1");
+            reloadPage();
+            discoverClock();
+        }
     }
 
     private void handlePreview(String value) throws Exception {
         if(value==null || value.length()>8192 || "null".equals(value)) return;
         Object decoded=new JSONTokener(value).nextValue();
         JSONObject result=decoded instanceof JSONObject?(JSONObject)decoded:new JSONObject((String)decoded);
+        String handoff = result.optString("handoff","");
+        if (handoff.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}") &&
+            java.net.InetAddress.getByName(handoff).isSiteLocalAddress() && !handoff.equals(clockHost)) {
+            getPreferences(MODE_PRIVATE).edit().putString("lanHost",handoff).apply();
+            clockWifi.release();
+            clockHost=handoff;
+            wifi=null;
+            pageLoaded=false;
+            selectWifi();
+            return;
+        }
         int sequence=result.optInt("seq",-1);
         if(!result.isNull("rgb") && sequence!=lastFrameSeq) {
             dial.setFrame(ClockFrame.decode(result.getString("rgb"))); lastFrameSeq=sequence;
         }
         String kind=result.optString("kind"),error=result.optString("error");
         if("live".equals(kind)) {
-            setStatus("●  На связи   ·   BallClock / 192.168.4.1"); setPreviewLabel("LIVE  /  ЦИФЕРБЛАТ");
+            setStatus("●  На связи   ·   BallClock / "+clockHost); setPreviewLabel("LIVE  /  ЦИФЕРБЛАТ");
         } else if("preview_error".equals(kind)) {
             String detail="HTTP 404".equals(error)?"нужно обновление прошивки":
                 "timeout".equals(error)?"задержка ответа":"invalid_frame".equals(error)?"неверный формат кадра":
@@ -382,7 +472,8 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
             setStatus("Связь есть · циферблат: "+detail);
             setPreviewLabel(lastFrameSeq>0?"ПОСЛЕДНИЙ КАДР / ОБНОВЛЕНИЕ":"ЦИФЕРБЛАТ / ЗАГРУЗКА");
         } else if("offline".equals(kind)) {
-            setStatus("Часы не отвечают · выберите Wi-Fi BallClock");
+            setStatus("Ищем BallClock в сети Wi-Fi…");
+            if (android.os.SystemClock.elapsedRealtime() >= nextSearch) discoverClock();
             setPreviewLabel("ЦИФЕРБЛАТ / НЕТ ОБНОВЛЕНИЙ");
         } else setStatus("Подключаемся к часам…");
     }
@@ -400,7 +491,7 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
             else registerReceiver(wifiStateReceiver,events);
             wifiReceiverRegistered=true;
         }
-        ensureAutoConnection(false);selectWifi();
+        selectWifi();ensureAutoConnection(false);
         if (wifi != null && !pageLoaded) reloadPage();
         ++previewGeneration;ui.removeCallbacks(previewLoop);ui.post(previewLoop);
         ui.removeCallbacks(layoutLoop);ui.post(layoutLoop);
