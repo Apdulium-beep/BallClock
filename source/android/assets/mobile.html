@@ -42,10 +42,31 @@ input:focus,select:focus{border-color:var(--ac)}select{max-width:62%}
 .drawing-page{padding:4px 0 0}.drawing-page main{max-width:none}.drawing-page .intro,.drawing-page .save-card,.drawing-page section>h2{display:none}.drawing-page .tabs{max-width:none;border-radius:12px}.drawing-page #app{display:block;padding:6px 0 0}.drawing-page section{margin:0;padding:0;border:0;border-radius:0;background:transparent}.drawing-workspace{display:flex;flex-direction:column;gap:10px;min-width:0}.drawing-stage{display:flex;flex-direction:column;min-width:0;height:clamp(180px,34vh,440px);height:clamp(180px,34dvh,440px);position:sticky;top:56px;z-index:1;background:var(--bg);padding:0 3px}.drawing-stage-label{font-size:11px;color:var(--ac);padding:5px 7px;flex-shrink:0}.drawing-stage .drawing-scroll{flex:1;min-height:0;margin:0}.drawing-stage .drawing-map{width:100%;height:100%;max-width:none;max-height:none}.drawing-inspector{min-width:0;padding:8px 12px 22px;border:1px solid var(--line);border-radius:16px;background:var(--card)}.drawing-inspector .choice-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.drawing-inspector .r{min-height:44px}.drawing-live-status{font-size:11px;color:var(--mut);padding:6px 0}.drawing-page.drawing-landscape{height:100vh;height:100dvh;overflow:hidden}.drawing-page.drawing-landscape main{height:100%;display:flex;flex-direction:column;min-height:0}.drawing-landscape .tabs{flex-shrink:0}.drawing-landscape #app{flex:1;min-height:0;padding-bottom:4px}.drawing-landscape section{height:100%;min-height:0}.drawing-landscape .drawing-workspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(250px,32vw,360px);height:100%;min-height:0;gap:10px}.drawing-landscape .drawing-stage{height:100%;position:relative;top:auto;padding:0;min-height:0}.drawing-landscape .drawing-inspector{height:100%;overflow-y:auto;overscroll-behavior:contain;padding:8px 10px 24px;scrollbar-gutter:stable}.drawing-landscape .drawing-stage-label{padding:3px 7px}.drawing-landscape .tab{min-height:36px}.drawing-landscape .drawing-scroll{border-radius:16px}
 .wifi-picker{display:block}.wifi-picker>span{display:block;max-width:none}.wifi-picker select,.wifi-picker input{width:100%;max-width:100%;margin-top:9px}
 .ap-security{border:1px solid #40546b;border-radius:15px;padding:12px;margin:12px 0}.ap-security h3{font-size:15px;margin:0 0 8px}.ap-security label{display:block;font-size:12px;margin:12px 0}.ap-security input[type=password]{display:block;width:100%;max-width:100%;margin-top:6px}.ap-security input[type=checkbox]{accent-color:#91e0c2;margin-right:8px}.ap-security .action{width:100%;margin:6px 0}.ap-security p[role=status]{font-size:12px;color:#91e0c2;overflow-wrap:anywhere}
+#wireless details{padding:14px;border:1px solid #456076;border-radius:14px;margin:12px 0}
+#wireless summary{cursor:pointer;font-weight:600}
+#wireless a{color:#69ae9c}
+#dots{display:grid;grid-template-columns:repeat(11,1fr);max-width:290px;margin:16px auto;gap:4px}
+#dots button{grid-column:span 2;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;background:#344b63}
+#dots button[aria-pressed=true]{background:#98efd6}
+#wireless progress{width:100%}
 </style></head><body><main>
 <nav class="tabs" id="tabs" aria-label="Разделы настроек"></nav>
 <div class="intro"><h1 id="sectionTitle">Внешний вид</h1><p id="sectionHint">Шрифты, палитры и движение</p></div>
+<div id="joinStatus" role="status"></div>
 <div id="app"></div>
+<div id="wireless">
+<details id="letters" hidden><summary>Редактор букв</summary>
+<p>Выберите букву и нажимайте на точки. O повторяет цифру 0.</p>
+<select aria-label="Символ" id="glyph"></select><div id="dots"></div>
+<button id="sendFont">Сохранить шрифт на часах</button><p id="fontResult" role="status"></p></details>
+<details id="upgrade" hidden><summary>Обновление прошивки</summary>
+<p id="installed"></p><button id="checkRelease">Проверить обновления</button>
+<p><a href="https://github.com/Apdulium-beep/BallClock/releases/latest" target="_blank" rel="noopener">Скачать подписанный файл OTA с GitHub</a></p>
+<input id="imageFile" type="file" accept=".bin">
+<button id="install">Установить обновление</button>
+<progress id="progress" max="100" value="0"></progress>
+<p id="otaResult" role="status"></p></details>
+</div>
 <div class="save-card"><p id="saveStatus" role="status">Подключаемся к часам…</p><button class="action" id="saveSettings" type="button">Сохранить настройки</button><small>После отключения телефона часы продолжат работу. Питание должно оставаться включённым.</small></div>
 </main><datalist id="nets"></datalist><script>
 const OPT={font:['Без цифр','Диагональ','Классика'],bmode:['Без фона','Градиент','Перлин','Однотонный','Рисование'],pal:['Закат','Океан','Лес','Неон','Радуга','Вечеринка','Лава','Тепло','Облака']};
@@ -66,13 +87,144 @@ window.BallClockLayout={isDrawing:()=>GROUPS[tab].name==='Рисование',se
 if(window.addEventListener)window.addEventListener('resize',drawingLayout);
 const $=s=>document.querySelector(s);
 async function post(p,d){const r=await fetch(p,{method:'POST',redirect:'error',headers:p.startsWith('/api/v1/')?{'X-BallClock-Client':client}:{},body:new URLSearchParams(d||{})});const j=await r.json();if(!r.ok||j.ok===false)throw Error(j.error||'HTTP '+r.status);return j}
-function adopt(j){if(!j||typeof j.s!=='object'||typeof j.t!=='object')throw Error('invalid_state');lastControlContact=Date.now();const k=JSON.stringify([j.s,j.art,j.feeds&&j.feeds.cities,j.scan&&j.scan.nets,j.t.apPasswordSupported,j.t.apSecured]);const ch=k!==lastS;lastS=k;S=j.s;T=j.t;SCAN=j.scan||{nets:[]};F=j.feeds||{};A=j.art||{names:[]};return ch}
+function adopt(j){if(j.firmware_version)installedVersion=j.firmware_version;if(!j||typeof j.s!=='object'||typeof j.t!=='object')throw Error('invalid_state');lastControlContact=Date.now();const k=JSON.stringify([j.s,j.art,j.feeds&&j.feeds.cities,j.scan&&j.scan.nets,j.t.apPasswordSupported,j.t.apSecured]);const ch=k!==lastS;lastS=k;S=j.s;T=j.t;SCAN=j.scan||{nets:[]};F=j.feeds||{};A=j.art||{names:[]};return ch}
 function showError(){$('#saveStatus').textContent='Нет подтверждения сохранения. Подключитесь к часам и повторите сохранение.'}
 function send(k,v){S[k]=v;pend[k]=v;revision++;$('#saveStatus').textContent='Передаём изменения…';clearTimeout(timer);timer=setTimeout(()=>flush().catch(showError),150)}
 async function flush(){if(flushing){await flushing;return Object.keys(pend).length?flush():undefined}if(!Object.keys(pend).length)return;const d=pend;pend={};flushing=(async()=>{try{adopt(await post('/api/set',d));Object.assign(S,pend);layout();info()}catch(e){pend={...d,...pend};throw e}})();try{await flushing}finally{flushing=null}if(Object.keys(pend).length)return flush();info()}
 async function saveAll(){try{clearTimeout(timer);await flush();const r=revision,j=await post('/api/save');if(!j.saved)throw Error('save_failed');if(r===revision){T.saved=1;info();return true}else $('#saveStatus').textContent='Есть новые изменения — сохраните ещё раз.'}catch(e){showError()}return false}
 async function syncTime(){adopt(await post('/api/settime',{epoch:Math.floor(Date.now()/1000),tz:Number.isFinite(S.gmt)?S.gmt:-new Date().getTimezoneOffset()}));layout();info()}
-async function applyNetwork(){await flush();if(!S.apOnly){const fields={ssid:W.ssid};if(W.pass)fields.pass=W.pass;await post('/api/v1/settings',fields)}await post('/api/v1/save');$('#saveStatus').textContent='Режим сохранён. Подключитесь к выбранной сети заново.';await post('/api/v1/wifi/connect')}
+let installedVersion='', handoff='', releaseFile=null;
+async function applyNetwork(){
+ if(!W.ssid)throw Error('Выберите сеть');
+ await flush();
+ const fields={ssid:W.ssid,apOnly:0};
+ if(W.pass||W.ssid!==S.ssid)fields.pass=W.pass;
+ await post('/api/v1/settings',fields);
+ await post('/api/v1/save');
+ await post('/api/v1/wifi/connect');
+ W.pass='';
+ $('#joinStatus').textContent='Подключение к роутеру. Проверяем доступ в интернет…';
+ if(typeof location!=='undefined')watchJoin();
+}
+let joinAttempt=0;
+async function watchJoin(){
+ const attempt=++joinAttempt;
+ for(let i=0;i<45&&attempt===joinAttempt;i++){
+  await new Promise(resolve=>setTimeout(resolve,1500));
+  try{
+   const state=await previewJson('/api/state');
+   if(attempt!==joinAttempt)return;
+   if(state.t.wifi!==2)continue;
+   $('#joinStatus').textContent='Часы в локальной сети. Проверяем интернет…';
+   if(!state.t.internet)continue;
+   const ip=state.t.ip;
+   if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip))continue;
+   $('#joinStatus').textContent='Подключено. Адрес часов http://'+ip+'/. Вернитесь в домашнюю сеть.';
+   if(location.hostname==='192.168.4.1'&&ip!==location.hostname){
+    handoff=ip;
+    if(!/; wv\)/.test(navigator.userAgent))setTimeout(()=>location.replace('http://'+ip+'/'),15000);
+   }
+   return;
+  }catch(e){}
+ }
+ if(attempt===joinAttempt)$('#joinStatus').textContent='Проверьте пароль и интернет. Для повторной настройки откройте сеть BallClock.';
+}
+const symbols='ABCDEFGHIJKLMNPQRSTUVWXYZ-+.:/%';
+let fontData='';
+function drawGlyph(){
+ const grid=$('#dots');
+ grid.innerHTML='';
+ const index=$('#glyph').selectedIndex;
+ for(let y=0;y<5;y++){
+  const pos=(index*5+y)*3;
+  for(let x=y%2;x<10;x+=2){
+   const dot=document.createElement('button');
+   dot.style.gridColumn=(x+1)+' / span 2';
+   dot.style.gridRow=String(y+1);
+   dot.setAttribute('aria-label','Ряд '+(y+1)+', точка '+(1+(x>>1)));
+   dot.setAttribute('aria-pressed',String(!!(parseInt(fontData.slice(pos,pos+3),16)&(1<<x))));
+   dot.onclick=()=>{
+    const mask=parseInt(fontData.slice(pos,pos+3),16)^(1<<x);
+    fontData=fontData.slice(0,pos)+mask.toString(16).padStart(3,'0')+fontData.slice(pos+3);
+    dot.setAttribute('aria-pressed',String(!!(mask&(1<<x))));
+    $('#fontResult').textContent='Есть несохранённые изменения';
+   };
+   grid.append(dot);
+  }
+ }
+}
+$('#letters').ontoggle=async()=>{
+ if(!$('#letters').open||fontData)return;
+ try{
+  const result=await previewJson('/api/v1/font');
+  if(!/^[a-f0-9]{465}$/.test(result.data))throw Error();
+  fontData=result.data;
+  for(const c of symbols)$('#glyph').add(new Option(c,c));
+  $('#glyph').onchange=drawGlyph;
+  drawGlyph();
+ }catch(e){$('#fontResult').textContent='Не удалось прочитать шрифт. Нужна прошивка 3.0.'}
+};
+$('#sendFont').onclick=async()=>{
+ if(!fontData)return;
+ try{
+  const sent=fontData;
+  const result=await post('/api/v1/font',{data:sent});
+  if(!result.saved)throw Error();
+  if(sent===fontData)$('#fontResult').textContent='Шрифт сохранён на часах';
+ }catch(e){$('#fontResult').textContent='Часы не подтвердили запись. Повторите отправку.'}
+};
+$('#checkRelease').onclick=async()=>{
+ try{
+  const r=await fetch('https://api.github.com/repos/Apdulium-beep/BallClock/releases/latest');
+  const release=await r.json();
+  const asset=release.assets.find(a=>/^BallClock-ESP8266-OTA-[\d.]+\.bin$/.test(a.name));
+  if(!asset||!asset.browser_download_url.startsWith('https://github.com/Apdulium-beep/BallClock/releases/download/'))throw Error();
+  releaseFile=asset.browser_download_url;
+  $('#otaResult').textContent='Последняя версия '+release.tag_name+'. Можно установить её или выбрать файл.';
+ }catch(e){$('#otaResult').textContent='Проверка недоступна. Выберите подписанный файл OTA.'}
+};
+$('#install').onclick=async()=>{
+ const result=$('#otaResult');
+ const button=$('#install');
+ button.disabled=true;
+ try{
+  let image=$('#imageFile').files[0];
+  if(!image&&releaseFile){
+   result.textContent='Загружаем обновление…';
+   const response=await fetch(releaseFile);
+   if(response.ok)image=await response.blob();
+  }
+  if(!image||image.size<4096||image.size>1044724)throw Error();
+  const form=new FormData();
+  form.append('firmware',image,'ballclock.bin');
+  const upload=new XMLHttpRequest();
+  upload.open('POST','/api/v1/update');
+  upload.timeout=120000;
+  upload.setRequestHeader('X-BallClock-Client',client);
+  upload.setRequestHeader('X-BallClock-Size',String(image.size));
+  upload.upload.onprogress=e=>{if(e.lengthComputable)$('#progress').value=100*e.loaded/e.total};
+  result.textContent='Передача и проверка подписи. Оставьте часы включёнными.';
+  await new Promise((resolve,reject)=>{
+   upload.onload=()=>{
+    try{if(upload.status===200&&JSON.parse(upload.responseText).rebooting)return resolve()}catch(e){}
+    reject();
+   };
+   upload.onerror=upload.ontimeout=reject;
+   upload.send(form);
+  });
+  result.textContent='Подпись проверена. Ожидаем перезапуска…';
+  for(let i=0;i<30;i++){
+   await new Promise(resolve=>setTimeout(resolve,2500));
+   try{
+    const j=await previewJson('/api/state');
+    if(j.device==='ballclock'){location.reload();return}
+   }catch(e){}
+  }
+  result.textContent='Часы приняли обновление. Проверьте подключение к Wi-Fi.';
+ }catch(e){result.textContent='Установка не подтверждена. Выберите подписанный файл OTA для BallClock.'}
+ finally{button.disabled=false}
+};
+
 function apPasswordValid(value){return /^[\x20-\x7e]{8,63}$/.test(value)}
 async function applyApSecurity(){
  if(AP.busy)return false;
@@ -212,7 +364,7 @@ const UI=[
 ['Яркость',[{k:'autoB',t:'sw',l:'Автоматическая яркость'},{t:'info',l:'Датчик освещения',f:()=>T.adc+' / 1023'},{k:'bright',t:'rng',l:'Яркость часов',min:0,max:255,if:s=>!s.autoB},{k:'bmin',t:'rng',l:'Минимальная',min:0,max:255,if:s=>s.autoB},{k:'bmax',t:'rng',l:'Максимальная',min:0,max:255,if:s=>s.autoB},{t:'btn',l:'Датчик: запомнить минимум',a:()=>post('/api/calib',{w:'min'}).then(j=>{adopt(j);layout();info()}),if:s=>s.autoB},{t:'btn',l:'Датчик: запомнить максимум',a:()=>post('/api/calib',{w:'max'}).then(j=>{adopt(j);layout();info()}),if:s=>s.autoB}]],
 ['Ночной режим',[{k:'night',t:'sw',l:'Ночной режим'},{k:'ncolor',t:'col',l:'Цвет ночью',if:s=>s.night},{k:'nthr',t:'rng',l:'Порог включения',min:0,max:1023,if:s=>s.night}]],
 ['Время',[{t:'info',l:'На часах',f:()=>T.time+(T.synced?'':' · не задано')},{t:'btn',l:'Синхронизировать с телефоном',a:syncTime},{k:'gmt',t:'tz',l:'Часовой пояс UTC'},{t:'btn',l:'Часовой пояс как на телефоне',a:async()=>{send('gmt',-new Date().getTimezoneOffset());await flush();layout(true)}},{k:'ntp',t:'txt',l:'NTP-сервер'}]],
-['WiFi',[{t:'info',l:'Соединение',f:()=>T.wifi==2?'Роутер · '+T.ip:T.ap?'BallClock · '+T.ip:'Подключение…'},{t:'apSecurity'},{k:'apOnly',t:'sw',l:'Без роутера / точка BallClock'},{k:'showIp',t:'sw',l:'Показывать IP на часах'},{t:'ssid',l:'Сеть роутера · 2,4 ГГц'},{t:'btn',l:'Обновить список сетей',a:scan},{t:'info',l:'Поиск сетей',f:()=>wifiScanning||SCAN.scanning?'Идёт поиск…':SCAN.error?'Поиск не удался. Повторите через несколько секунд.':(SCAN.nets||[]).length?'Найдено: '+SCAN.nets.length:'Нажмите «Обновить список сетей»'},{t:'pwd',loc:'pass',l:'Пароль выбранной сети',if:s=>!s.apOnly},{t:'btn',l:'Применить режим подключения',a:applyNetwork}]]];
+['WiFi',[{t:'info',l:'Соединение',f:()=>T.wifi==2?'Роутер · '+T.ip:T.ap?'BallClock · '+T.ip:'Подключение…'},{t:'apSecurity'},{k:'showIp',t:'sw',l:'Показывать IP на часах'},{t:'ssid',l:'Сеть роутера · 2,4 ГГц'},{t:'btn',l:'Обновить список сетей',a:scan},{t:'info',l:'Поиск сетей',f:()=>wifiScanning||SCAN.scanning?'Идёт поиск…':SCAN.error?'Поиск не удался. Повторите через несколько секунд.':(SCAN.nets||[]).length?'Найдено: '+SCAN.nets.length:'Нажмите «Обновить список сетей»'},{t:'pwd',loc:'pass',l:'Пароль выбранной сети'},{t:'btn',l:'Подключить к роутеру',a:applyNetwork}]]];
 function row(it){const r=document.createElement(it.t==='sw'||it.t==='col'?'div':'label');r.className='r';const sp=document.createElement('span');sp.textContent=it.l;let c;const v=it.loc?W[it.loc]:(it.get?it.get(S[it.k]):S[it.k]);switch(it.t){
 case 'choice':{r.className='r choices';r.append(sp);const grid=document.createElement('div');grid.className='choice-grid';const options=OPT[it.k].map((name,i)=>({name,i,swatch:it.k==='pal'?SWATCH[i]:null})).filter(o=>it.k!=='bmode'||o.i!==4);if(it.k==='pal')savedGradients().forEach(g=>options.push({name:g.name,i:9+g.slot,swatch:g.colors.map(c=>'#'+c).join(',')}));options.forEach(({name,i,swatch})=>{const b=document.createElement('button');b.type='button';b.className='choice'+(+v===i?' active':'');b.setAttribute('aria-pressed',String(+v===i));b.setAttribute('data-choice',it.k+'-'+i);if(swatch){const sw=document.createElement('span');sw.className='swatch';sw.style.background='linear-gradient(100deg,'+swatch+')';b.append(sw)}const text=document.createElement('span');text.textContent=name;b.append(text);b.onclick=()=>{send(it.k,i);layout(true)};grid.append(b)});r.append(grid);return r}
 case 'col':return colorControl(it.k,it.l,v,hex=>send(it.k,hex));
@@ -229,8 +381,12 @@ case 'info':c=document.createElement('b');c.dataset.i=UI.flatMap(g=>g[1]).indexO
 case 'btn':c=document.createElement('button');c.className='action';c.type='button';c.textContent=it.l;c.onclick=async()=>{try{await it.a()}catch(e){showError()}};return c;
 }r.append(sp,c);return r}
 function sigOf(){return tab+'|'+UI.map(g=>g[1].map(i=>!i.if||i.if(S)?1:0).join('')).join('|')}
-function build(){const app=$('#app');app.innerHTML='';$('#sectionTitle').textContent=GROUPS[tab].title;$('#sectionHint').textContent=GROUPS[tab].hint;UI.forEach(([title,items])=>{if(!GROUPS[tab].groups.includes(title))return;const s=document.createElement('section'),h=document.createElement('h2');h.textContent=title==='Часы'?'Цифры и цвет':title;s.append(h);if(title==='WiFi'){const note=document.createElement('p');note.className='note';note.textContent='Приложение автоматически запрашивает сеть BallClock при входе и освобождает её при выходе. Android может попросить подтверждение. Удерживайте кнопку Wi-Fi сверху для ручного выбора сети.';s.append(note)}items.forEach(it=>{if(!it.if||it.if(S))s.append(row(it))});app.append(s)});info()}
-function layout(force){drawingLayout();const s=sigOf();if(force||s!==lastSig){const old=document.querySelector('.drawing-inspector'),top=old?old.scrollTop:0;lastSig=s;build();const panel=document.querySelector('.drawing-inspector');if(panel)panel.scrollTop=top||0;paintDrawing()}}
+function build(){const app=$('#app');app.innerHTML='';$('#sectionTitle').textContent=GROUPS[tab].title;$('#sectionHint').textContent=GROUPS[tab].hint;UI.forEach(([title,items])=>{if(!GROUPS[tab].groups.includes(title))return;const s=document.createElement('section'),h=document.createElement('h2');h.textContent=title==='Часы'?'Цифры и цвет':title;s.append(h);if(title==='WiFi'){const note=document.createElement('p');note.className='note';note.textContent='Выберите сеть 2,4 ГГц и введите пароль. После проверки интернета часы отключат точку BallClock.';s.append(note)}items.forEach(it=>{if(!it.if||it.if(S))s.append(row(it))});app.append(s)});info()}
+function layout(force){
+ $('#letters').hidden=GROUPS[tab].name!=='Циферблат';
+ $('#upgrade').hidden=GROUPS[tab].name!=='Сеть';
+ $('#installed').textContent='Установлена версия '+(installedVersion||'до 3.0');
+ drawingLayout();const s=sigOf();if(force||s!==lastSig){const old=document.querySelector('.drawing-inspector'),top=old?old.scrollTop:0;lastSig=s;build();const panel=document.querySelector('.drawing-inspector');if(panel)panel.scrollTop=top||0;paintDrawing()}}
 function info(){const all=UI.flatMap(g=>g[1]);document.querySelectorAll('b[data-i]').forEach(b=>{b.textContent=all[+b.dataset.i].f()});const live=document.querySelector('.feed-live');if(live)live.textContent=feedStatus();document.querySelectorAll('.feed-value').forEach(v=>v.textContent=(F.values||[])[+v.dataset.feed]||'Нет данных');$('#saveStatus').textContent=Object.keys(pend).length||flushing?'Передаём изменения…':T.saved?'Настройки сохранены в часах. Можно отключаться.':'Настройки переданы; часы сохраняют их автоматически…'}
 async function poll(){if(AP.busy||wifiScanning||flushing||drawingBusy||drawingDraft||gradientBusy||gradientDraft||colorOpen||Object.keys(pend).length||['INPUT','SELECT'].includes(document.activeElement.tagName))return;try{const ch=adopt(await(await fetch('/api/state')).json());if(ch)layout(true);else layout();info()}catch(e){}}
 async function scan(){if(wifiScanning)return false;wifiScanning=true;SCAN.error='';info();try{await post('/api/v1/wifi/scan');for(let i=0;i<14;i++){const response=await fetch('/api/scan',{cache:'no-store'});if(!response.ok)throw Error('scan_failed');const j=await response.json();if(!j.scanning){if(j.error)throw Error(j.error);SCAN=j;layout(true);return true}await new Promise(r=>setTimeout(r,1500))}throw Error('scan_timeout')}catch(e){SCAN.error=e.message;return false}finally{wifiScanning=false;info()}}
@@ -241,7 +397,12 @@ const preview={seq:0,rgb:null,lastFrame:0,error:'',busy:false,next:0,failures:0,
 async function previewBody(r){if(!r.body||typeof r.body.getReader!=='function'){const text=await r.text();if(text.length>4096)throw Error('invalid_frame');return text}const reader=r.body.getReader(),parts=[];let length=0;while(true){const part=await reader.read();if(part.done)break;length+=part.value.length;if(length>4096){await reader.cancel();throw Error('invalid_frame')}parts.push(part.value)}const bytes=new Uint8Array(length);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length}return new TextDecoder('utf-8').decode(bytes)}
 async function previewJson(path){const controller=typeof AbortController==='function'?new AbortController():null;preview.controller=controller;const timeout=controller?setTimeout(()=>controller.abort(),1400):0;try{const options={cache:'no-store',redirect:'error'};if(controller)options.signal=controller.signal;const r=await fetch(path,options);if(!r.ok)throw Error('HTTP '+r.status);return JSON.parse(await previewBody(r))}finally{clearTimeout(timeout);if(preview.controller===controller)preview.controller=null}}
 async function fetchPreview(){const generation=preview.generation,began=Date.now();preview.busy=true;try{const j=await previewJson('/api/v1/frame');if(generation!==preview.generation)return;if(j.device!=='ballclock'||j.api_version!==1||j.led_count!==128||typeof j.rgb!=='string'||!/^[a-fA-F0-9]{768}$/.test(j.rgb))throw Error('invalid_frame');preview.rgb=j.rgb;preview.lastFrame=Date.now();preview.seq++;preview.error='';preview.failures=0}catch(e){if(generation!==preview.generation)return;preview.failures++;preview.error=e.name==='AbortError'?'timeout':/^HTTP \d+$/.test(e.message)?e.message:e.message==='invalid_frame'?'invalid_frame':'network';if(Date.now()-preview.probeAt>2500){preview.probeAt=Date.now();try{const j=await previewJson('/api/state');if(generation===preview.generation&&j.s&&j.t&&j.device==='ballclock')lastControlContact=Date.now()}catch(ignored){}}}finally{if(generation===preview.generation){preview.busy=false;preview.next=Date.now()+(preview.failures?Math.min(2000,200*preview.failures):Math.max(15,50-(Date.now()-began)))}}}
-window.BallClockPreview={tick(lastSeq){const now=Date.now();if(!AP.busy&&!preview.busy&&!flushing&&!drawingBusy&&!gradientBusy&&!Object.keys(pend).length&&now>=preview.next)fetchPreview();const age=preview.lastFrame?now-preview.lastFrame:-1,controls=lastControlContact&&now-lastControlContact<12000;const kind=age>=0&&age<3000?'live':controls?'preview_error':preview.failures?'offline':'connecting';return {seq:preview.seq,rgb:preview.seq!==lastSeq?preview.rgb:null,kind,error:preview.error,age,controls:!!controls}},stop(){preview.generation++;if(preview.controller)preview.controller.abort();preview.controller=null;preview.busy=false;preview.next=0}};
+window.BallClockPreview={tick(lastSeq){const now=Date.now();if(!AP.busy&&!preview.busy&&!flushing&&!drawingBusy&&!gradientBusy&&!Object.keys(pend).length&&now>=preview.next)fetchPreview();const age=preview.lastFrame?now-preview.lastFrame:-1,controls=lastControlContact&&now-lastControlContact<12000;const kind=age>=0&&age<3000?'live':controls?'preview_error':preview.failures?'offline':'connecting';return {seq:preview.seq,rgb:preview.seq!==lastSeq?preview.rgb:null,kind,handoff,error:preview.error,age,controls:!!controls}},stop(){preview.generation++;if(preview.controller)preview.controller.abort();preview.controller=null;preview.busy=false;preview.next=0}};
 setInterval(()=>{if(!document.hidden&&GROUPS[tab].name==='Рисование')paintDrawing()},40);
-(async()=>{try{adopt(await(await fetch('/api/state')).json());W.ssid=S.ssid;layout(true);if(!T.synced)await syncTime();setInterval(()=>{if(!document.hidden)poll()},5000)}catch(e){showError()}})();
+(async()=>{try{adopt(await(await fetch('/api/state')).json());W.ssid=S.ssid;layout(true);
+if(T.ap&&T.wifi!==2&&typeof location!=='undefined'){
+ document.querySelectorAll('.tab')[4].click();
+ scan();
+}
+if(!T.synced)await syncTime();setInterval(()=>{if(!document.hidden)poll()},5000)}catch(e){showError()}})();
 </script></body></html>
