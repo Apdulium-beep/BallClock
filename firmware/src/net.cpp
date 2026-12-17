@@ -4,6 +4,23 @@
 #include "config.h"
 #include "settings.h"
 
+static uint32_t lostAt, lastProbe, verifiedAt, lastRetry;
+static bool verified, recovered, initialJoin;
+static char recoveryKey[9] = {};
+
+static bool internetReachable() {
+#ifdef ARDUINO
+  WiFiClient probe;
+  probe.setTimeout(1200);
+  bool ok = probe.connect(IPAddress(1,1,1,1), 443) ||
+            probe.connect(IPAddress(8,8,8,8), 443);
+  probe.stop();
+  return ok;
+#else
+  return WiFi.internet;
+#endif
+}
+
 static bool ap = false, wasConn = false, evt = false;
 static uint32_t apCheckAt = 0;
 static uint32_t apStarts = 0;
@@ -85,10 +102,19 @@ static void startAP(bool force=false) {
   const IPAddress address(192,168,4,1),mask(255,255,255,0);
   // Configure SSID/beacons BEFORE IP/DHCP. After stopping the AP its old
   // configuration may be empty; an early IP failure must not skip softAP().
+  if (recovered && !S.apPass[0] && !recoveryKey[0]) {
+#ifdef ARDUINO
+    snprintf(recoveryKey, sizeof(recoveryKey), "%04u%04u",
+             1000u + os_random() % 9000u, 1000u + os_random() % 9000u);
+#else
+    strcpy(recoveryKey, "12345678");
+#endif
+  }
+  const char *password = recovered && !S.apPass[0] ? recoveryKey : S.apPass;
   ++apStarts;
-  ap = modeOk && WiFi.softAP(AP_NAME,S.apPass,WiFi.channel()?WiFi.channel():6,false,4) &&
+  ap = modeOk && WiFi.softAP(AP_NAME,password,WiFi.channel()?WiFi.channel():6,false,4) &&
     (WiFi.softAPIP()==address || WiFi.softAPConfig(address,address,mask)) && apConfigured();
-  if(ap)strlcpy(appliedApPassword,S.apPass,sizeof(appliedApPassword));
+  if(ap)strlcpy(appliedApPassword,password,sizeof(appliedApPassword));
 }
 
 void netBegin() {
@@ -96,11 +122,21 @@ void netBegin() {
   WiFi.persistent(false);
   WiFi.setSleepMode(WIFI_NONE_SLEEP);        // без энергосбережения: стабильнее отдаёт страницы
   WiFi.hostname(HOSTNAME);
-  startAP(true); // Apply the saved AP password on boot, including an upgrade from open AP.
-  if(!S.apOnly && S.ssid[0])WiFi.begin(S.ssid,S.pass);
+  lostAt = lastRetry = millis();
+  wasConn = verified = recovered = initialJoin = false;
+  if (!S.apOnly && S.ssid[0]) {
+    WiFi.mode(WIFI_STA);
+    ap = false;
+    WiFi.begin(S.ssid, S.pass);
+  } else startAP(true);
 }
 
 void netConnect(const char* ssid, const char* pass) {
+  initialJoin = !S.apOnly && ssid[0];
+  verified = false;
+  lostAt = lastRetry = millis();
+  lastProbe = millis() - 15000u;
+  if (!initialJoin) recovered = false;
   scanRestoreAp=false; // An explicit mode apply takes priority over scan cleanup.
   MDNS.end();
   const auto wanted=!S.apOnly && ssid[0] ? WIFI_AP_STA : WIFI_AP;
@@ -118,11 +154,34 @@ void netTick() {
     if(apPasswordPending)apPasswordAt=millis()+1000;
   }
   if(scanning){const int result=WiFi.scanComplete();if(result!=WIFI_SCAN_RUNNING)finishScan(result);else if(millis()-scanAt>15000u)finishScan(WIFI_SCAN_FAILED);}
-  if(millis()-apCheckAt>=1000) {
+  const uint32_t now = millis();
+  const bool router = !S.apOnly && S.ssid[0];
+  const bool c = router && WiFi.status() == WL_CONNECTED;
+  if (!c && wasConn) {
+    lostAt = lastRetry = now;
+    verified = false;
+    MDNS.end();
+  }
+  if (router && !c && !scanning && now - lastRetry >= 30000u) {
+    lastRetry = now;
+    WiFi.begin(S.ssid, S.pass);
+  }
+  if (router && !c && !initialJoin && now - lostAt >= 60000u) recovered = true;
+  if (c && !verified && !scanning && (!wasConn || now - lastProbe >= 15000u)) {
+    lastProbe = now;
+    verified = internetReachable();
+    if (verified) verifiedAt = millis();
+  }
+  if (c && verified && millis() - verifiedAt >= 12000u && !scanning) {
+    if (!(WiFi.getMode() & WIFI_AP) || WiFi.mode(WIFI_STA)) {
+      ap = recovered = initialJoin = false;
+      recoveryKey[0] = 0;
+    }
+  }
+  if ((!router || recovered || initialJoin) && millis()-apCheckAt>=1000) {
     apCheckAt=millis();
     if(!apConfigured()) { ap=false; startAP(); }
   }
-  const bool c = !S.apOnly && WiFi.status() == WL_CONNECTED;
   if (c && !wasConn) {
     evt = true;
     MDNS.end(); MDNS.begin(HOSTNAME);
@@ -142,10 +201,15 @@ bool netSetApPassword(const String &password){
   char old[sizeof(S.apPass)];strlcpy(old,S.apPass,sizeof(old));
   settingsSet("apPass",password);
   if(!settingsSaveNow()){settingsSet("apPass",String(old));return false;}
-  apPasswordPending=strcmp(appliedApPassword,S.apPass)||!apConfigured();
+  apPasswordPending=apConfigured() && strcmp(appliedApPassword,S.apPass);
   if(apPasswordPending){
     // Let the HTTP/UART acknowledgement leave BEFORE credentials change.
     apPasswordPending=true;apPasswordAt=millis()+750;
   }
   return true;
+}
+
+bool netVerified() { return verified && netConnected(); }
+const char *netRecoveryKey() {
+  return recovered && netApMode() && !S.apPass[0] ? recoveryKey : "";
 }

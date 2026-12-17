@@ -65,11 +65,26 @@ int main() {
   hostMillis+=1000;netTick();if(netApStartCount()!=beforeStarts+1||WiFi.apPassword!="test-AP-2.0")return 39;
   const auto secretJson=settingsToJson();if(secretJson.find("apPass")!=std::string::npos||secretJson.find("test-AP-2.0")!=std::string::npos)return 31;
   S=Settings();settingsBegin();if(std::strcmp(S.apPass,"test-AP-2.0"))return 32;
-  netBegin();if(!netApSecured()||WiFi.apPassword!="test-AP-2.0")return 33;
+  netBegin();
+  if(netApMode() || WiFi.currentMode!=WIFI_STA)return 33;
+  WiFi.connectionStatus=0;
+  hostMillis+=61000;netTick();
+  if(!netApSecured() || WiFi.apPassword!="test-AP-2.0")return 40;
   LittleFS.renameOk=false;if(netSetApPassword("changed-but-unsaved")||std::strcmp(S.apPass,"test-AP-2.0"))return 34;
   hostMillis+=1000;netTick();if(WiFi.apPassword!="test-AP-2.0")return 35;
   LittleFS.renameOk=true;if(!netSetApPassword(""))return 36;
-  hostMillis+=750;netTick();if(netApSecured()||!WiFi.apPassword.empty()||WiFi.radioOffCalls||WiFi.apDisableCalls)return 37;
+  hostMillis+=750;netTick();if(!netApSecured() || WiFi.apPassword.size()!=8 || WiFi.radioOffCalls)return 37;
   std::puts("PASS: independent AP password validates, saves atomically, applies only after acknowledgement delay, survives boot, stays secret, rolls back on flash failure and can be explicitly removed without stopping STA/AP radio.");
+  WiFi.internet=true;
+  WiFi.connectionStatus=WL_CONNECTED;
+  netTick();
+  if(!netVerified() || !netApMode())return 41;
+  hostMillis+=12001;netTick();
+  if(netApMode() || WiFi.currentMode!=WIFI_STA)return 42;
+  WiFi.connectionStatus=0;netTick();
+  hostMillis+=59000;netTick();
+  if(netApMode())return 43;
+  hostMillis+=2000;netTick();
+  if(!netApMode() || !netApSecured() || strlen(netRecoveryKey())!=8)return 44;
   return 0;
 }

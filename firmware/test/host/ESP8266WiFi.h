@@ -15,6 +15,7 @@ struct HostWifi {
   WiFiEventHandler disconnectHandler;
   template<class F> WiFiEventHandler onStationModeDisconnected(F callback){disconnectHandler=std::make_shared<std::function<void(const WiFiEventStationModeDisconnected&)>>(callback);return disconnectHandler;}
   int currentMode=0,connectionStatus=0,beginCalls=0,apCalls=0,currentChannel=0,radioOffCalls=0,apDisableCalls=0;
+  bool internet=false;
   bool configOk=true,apOk=true,hidden=true;
   int scanStatus=WIFI_SCAN_FAILED,scanReturn=WIFI_SCAN_RUNNING,scanCalls=0;
   std::vector<std::pair<std::string,int>> networks;

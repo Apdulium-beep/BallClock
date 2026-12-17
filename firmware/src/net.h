@@ -13,3 +13,6 @@ bool netApSecured();
 bool netScanStart();
 bool netScanBusy();
 String netScanJson(bool startIfUnused=false);
+
+bool netVerified();
+const char *netRecoveryKey();

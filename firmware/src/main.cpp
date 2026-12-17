@@ -48,13 +48,14 @@ String clockStateJson() {
   char tb[12]; time_t now = time(nullptr); tm t; localtime_r(&now, &t);
   snprintf(tb, sizeof(tb), "%02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
   const String ip = netConnected() ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
-  return "{\"device\":\"ballclock\",\"firmware_version\":\"2.0\",\"api_version\":1,\"protocol\":3,\"custom_font\":true,\"scan\":"+netScanJson()+",\"feeds\":"+feedsJson()+",\"art\":"+artJson(S.bmode==BG_DRAW)+",\"s\":" + settingsToJson() + ",\"t\":{\"time\":\"" + String(tb)
+  return "{\"device\":\"ballclock\",\"firmware_version\":\"3.0\",\"api_version\":1,\"protocol\":3,\"custom_font\":true,\"scan\":"+netScanJson()+",\"feeds\":"+feedsJson()+",\"art\":"+artJson(S.bmode==BG_DRAW)+",\"s\":" + settingsToJson() + ",\"t\":{\"time\":\"" + String(tb)
     + "\",\"synced\":" + String(timeValid() ? 1 : 0) + ",\"adc\":" + String((int)lightAvg)
     + ",\"night\":" + String(nightActive ? 1 : 0) + ",\"brightness\":" + String(gBright)
     + ",\"remote\":" + String(remoteEnabled && millis()-remoteAt < 1500 ? 1 : 0) + ",\"ip\":\"" + ip
     + "\",\"ap\":" + String(netApMode()?1:0) + ",\"wifi\":" + String(netConnected()?2:(!S.apOnly && S.ssid[0]?1:0))
     + ",\"hasPass\":" + String(S.pass[0]?1:0) + ",\"saved\":" + String(settingsAreSaved()?1:0)
     + ",\"wifiStatus\":" + String((int)WiFi.status()) + ",\"wifiPasswordSet\":" + String(S.pass[0]?1:0)
+    + ",\"internet\":" + String(netVerified()?1:0)
     + ",\"wifiReason\":" + String(netDisconnectReason())
     + ",\"apPasswordSupported\":1,\"apSecured\":" + String(S.apPass[0]?1:0)
     + ",\"apActiveSecured\":" + String(netApSecured()?1:0)
@@ -292,6 +293,10 @@ void loop() {
   const uint32_t t0 = micros();
   if (remoteEnabled && millis()-remoteAt < 1500) {
     for(int i=0;i<geo::LED_COUNT;++i) leds[i]=remoteLeds[i];
+  } else if (*netRecoveryKey() && !WiFi.softAPgetStationNum() && millis()%12000u < 6000u) {
+    char part[5] = {};
+    memcpy(part, netRecoveryKey() + (millis()%12000u < 3000u ? 0 : 4), 4);
+    drawNumber(leds, atoi(part));
   } else if (ipShowStart && millis() - ipShowStart < 8000UL) {       // после подключения показываем IP по частям: 4 числа по 2 с
     drawNumber(leds, WiFi.localIP()[(millis() - ipShowStart) / 2000]);
   } else {
