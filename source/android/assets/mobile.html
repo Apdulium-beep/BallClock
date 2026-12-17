@@ -72,7 +72,7 @@ input:focus,select:focus{border-color:var(--ac)}select{max-width:62%}
 const OPT={font:['Без цифр','Диагональ','Классика'],bmode:['Без фона','Градиент','Перлин','Однотонный','Рисование'],pal:['Закат','Океан','Лес','Неон','Радуга','Вечеринка','Лава','Тепло','Облака']};
 const SWATCH=['#ff6248,#8028a0,#152544','#063c6d,#169bca,#c6efff','#123e2f,#389641,#a0c757','#571ec2,#fc3c9a,#58e7d1','#ff655c,#f1d35b,#4faad1','#9e38c2,#fa496c,#f5be4f','#180c17,#e44921,#ffd15c','#9b261b,#f89036,#ffe7ac','#344e8d,#99b8dd,#eff7ff'];
 const GROUPS=[{name:'Циферблат',title:'Внешний вид',hint:'Шрифты, палитры и движение',groups:['Часы','Фон']},{name:'Свет',title:'Свет и яркость',hint:'Комфортное свечение днём и ночью',groups:['Яркость','Ночной режим']},{name:'Время',title:'Всегда вовремя',hint:'Время идёт в часах, а не в телефоне',groups:['Время']},{name:'Рисование',title:'Рисование',hint:'Холст и инструменты',groups:['Рисование']},{name:'Сеть',title:'Подключение',hint:'Прямая связь без интернета и аккаунта',groups:['WiFi']}];
-const W={ssid:'',pass:''},client='android-'+Math.random().toString(36).slice(2);
+const W={ssid:'',pass:'',ssid2:'',pass2:''},client='android-'+Math.random().toString(36).slice(2);
 const AP={enabled:null,pass:'',confirm:'',ack:false,dirty:false,busy:false,notice:''};
 let SCAN={nets:[]},wifiScanning=false,manualSsid=false;
 GROUPS.push({name:'Интернет',title:'Автономные экраны',hint:'Данные загружают сами часы через роутер',groups:['Интернет']});
@@ -99,10 +99,15 @@ async function applyNetwork(){
  await flush();
  const fields={ssid:W.ssid,apOnly:0};
  if(W.pass||W.ssid!==S.ssid)fields.pass=W.pass;
+ if('ssid2' in S){
+  if(W.ssid2===W.ssid)throw Error('Для резерва выберите другую сеть');
+  fields.ssid2=W.ssid2;
+  if(!W.ssid2||W.pass2||W.ssid2!==S.ssid2)fields.pass2=W.ssid2?W.pass2:'';
+ }
  await post('/api/v1/settings',fields);
  await post('/api/v1/save');
  await post('/api/v1/wifi/connect');
- W.pass='';
+ W.pass=W.pass2='';
  $('#joinStatus').textContent='Подключение к роутеру. Проверяем доступ в интернет…';
  if(typeof location!=='undefined')watchJoin();
 }
@@ -386,7 +391,11 @@ const UI=[
 ['Яркость',[{k:'autoB',t:'sw',l:'Автоматическая яркость'},{t:'info',l:'Датчик освещения',f:()=>T.adc+' / 1023'},{k:'bright',t:'rng',l:'Яркость часов',min:0,max:255,if:s=>!s.autoB},{k:'bmin',t:'rng',l:'Минимальная',min:0,max:255,if:s=>s.autoB},{k:'bmax',t:'rng',l:'Максимальная',min:0,max:255,if:s=>s.autoB},{t:'btn',l:'Датчик: запомнить минимум',a:()=>post('/api/calib',{w:'min'}).then(j=>{adopt(j);layout();info()}),if:s=>s.autoB},{t:'btn',l:'Датчик: запомнить максимум',a:()=>post('/api/calib',{w:'max'}).then(j=>{adopt(j);layout();info()}),if:s=>s.autoB}]],
 ['Ночной режим',[{k:'night',t:'sw',l:'Ночной режим'},{k:'ncolor',t:'col',l:'Цвет ночью',if:s=>s.night},{k:'nthr',t:'rng',l:'Порог включения',min:0,max:1023,if:s=>s.night}]],
 ['Время',[{t:'info',l:'На часах',f:()=>T.time+(T.synced?'':' · не задано')},{t:'btn',l:'Синхронизировать с телефоном',a:syncTime},{k:'gmt',t:'tz',l:'Часовой пояс UTC'},{t:'btn',l:'Часовой пояс как на телефоне',a:async()=>{send('gmt',-new Date().getTimezoneOffset());await flush();layout(true)}},{k:'ntp',t:'txt',l:'NTP-сервер'}]],
-['WiFi',[{t:'info',l:'Соединение',f:()=>T.wifi==2?'Роутер · '+T.ip:T.ap?'BallClock · '+T.ip:'Подключение…'},{t:'apSecurity'},{k:'showIp',t:'sw',l:'Показывать IP на часах'},{t:'ssid',l:'Сеть роутера · 2,4 ГГц'},{t:'btn',l:'Обновить список сетей',a:scan},{t:'info',l:'Поиск сетей',f:()=>wifiScanning||SCAN.scanning?'Идёт поиск…':SCAN.error?'Поиск не удался. Повторите через несколько секунд.':(SCAN.nets||[]).length?'Найдено: '+SCAN.nets.length:'Нажмите «Обновить список сетей»'},{t:'pwd',loc:'pass',l:'Пароль выбранной сети'},{t:'btn',l:'Подключить к роутеру',a:applyNetwork}]]];
+['WiFi',[{t:'info',l:'Соединение',f:()=>T.wifi==2?'Роутер · '+T.ip:T.ap?'BallClock · '+T.ip:'Подключение…'},{t:'apSecurity'},{k:'showIp',t:'sw',l:'Показывать IP на часах'},{t:'ssid',l:'Сеть роутера · 2,4 ГГц'},{t:'btn',l:'Обновить список сетей',a:scan},{t:'info',l:'Поиск сетей',f:()=>wifiScanning||SCAN.scanning?'Идёт поиск…':SCAN.error?'Поиск не удался. Повторите через несколько секунд.':(SCAN.nets||[]).length?'Найдено: '+SCAN.nets.length:'Нажмите «Обновить список сетей»'},{t:'pwd',loc:'pass',l:'Пароль выбранной сети'},{t:'txt',loc:'ssid2',l:'Резервная сеть 2,4 ГГц (необязательно)',if:s=>'ssid2' in s},
+{t:'pwd',loc:'pass2',l:'Пароль резервной сети',if:s=>'ssid2' in s},
+{t:'info',l:'Профиль Wi-Fi',f:()=>T.wifiProfile===2?'Резервный':T.wifiProfile===1?'Основной':'Точка доступа',if:s=>'ssid2' in s},
+{t:'info',l:'Код последнего обрыва',f:()=>T.wifiReason||'—',if:s=>'ssid2' in s},
+{t:'btn',l:'Подключить к роутеру',a:applyNetwork}]]];
 function row(it){const r=document.createElement(it.t==='sw'||it.t==='col'?'div':'label');r.className='r';const sp=document.createElement('span');sp.textContent=it.l;let c;const v=it.loc?W[it.loc]:(it.get?it.get(S[it.k]):S[it.k]);switch(it.t){
 case 'choice':{r.className='r choices';r.append(sp);const grid=document.createElement('div');grid.className='choice-grid';const options=OPT[it.k].map((name,i)=>({name,i,swatch:it.k==='pal'?SWATCH[i]:null})).filter(o=>it.k!=='bmode'||o.i!==4);if(it.k==='pal')savedGradients().forEach(g=>options.push({name:g.name,i:9+g.slot,swatch:g.colors.map(c=>'#'+c).join(',')}));options.forEach(({name,i,swatch})=>{const b=document.createElement('button');b.type='button';b.className='choice'+(+v===i?' active':'');b.setAttribute('aria-pressed',String(+v===i));b.setAttribute('data-choice',it.k+'-'+i);if(swatch){const sw=document.createElement('span');sw.className='swatch';sw.style.background='linear-gradient(100deg,'+swatch+')';b.append(sw)}const text=document.createElement('span');text.textContent=name;b.append(text);b.onclick=()=>{send(it.k,i);layout(true)};grid.append(b)});r.append(grid);return r}
 case 'col':return colorControl(it.k,it.l,v,hex=>send(it.k,hex));
@@ -421,7 +430,7 @@ async function previewJson(path){const controller=typeof AbortController==='func
 async function fetchPreview(){const generation=preview.generation,began=Date.now();preview.busy=true;try{const j=await previewJson('/api/v1/frame');if(generation!==preview.generation)return;if(j.device!=='ballclock'||j.api_version!==1||j.led_count!==128||typeof j.rgb!=='string'||!/^[a-fA-F0-9]{768}$/.test(j.rgb))throw Error('invalid_frame');preview.rgb=j.rgb;preview.lastFrame=Date.now();preview.seq++;preview.error='';preview.failures=0}catch(e){if(generation!==preview.generation)return;preview.failures++;preview.error=e.name==='AbortError'?'timeout':/^HTTP \d+$/.test(e.message)?e.message:e.message==='invalid_frame'?'invalid_frame':'network';if(Date.now()-preview.probeAt>2500){preview.probeAt=Date.now();try{const j=await previewJson('/api/state');if(generation===preview.generation&&j.s&&j.t&&j.device==='ballclock')lastControlContact=Date.now()}catch(ignored){}}}finally{if(generation===preview.generation){preview.busy=false;preview.next=Date.now()+(preview.failures?Math.min(2000,200*preview.failures):Math.max(15,50-(Date.now()-began)))}}}
 window.BallClockPreview={tick(lastSeq){const now=Date.now();if(!AP.busy&&!preview.busy&&!flushing&&!drawingBusy&&!gradientBusy&&!Object.keys(pend).length&&now>=preview.next)fetchPreview();const age=preview.lastFrame?now-preview.lastFrame:-1,controls=lastControlContact&&now-lastControlContact<12000;const kind=age>=0&&age<3000?'live':controls?'preview_error':preview.failures?'offline':'connecting';return {seq:preview.seq,rgb:preview.seq!==lastSeq?preview.rgb:null,kind,handoff,error:preview.error,age,controls:!!controls}},stop(){preview.generation++;if(preview.controller)preview.controller.abort();preview.controller=null;preview.busy=false;preview.next=0}};
 setInterval(()=>{if(!document.hidden&&GROUPS[tab].name==='Рисование')paintDrawing()},40);
-(async()=>{try{adopt(await(await fetch('/api/state')).json());W.ssid=S.ssid;layout(true);
+(async()=>{try{adopt(await(await fetch('/api/state')).json());W.ssid=S.ssid;W.ssid2=S.ssid2||'';layout(true);
 if(T.ap&&T.wifi===2&&typeof location!=='undefined'&&location.hostname==='192.168.4.1')watchJoin();
 if(T.ap&&T.wifi!==2&&typeof location!=='undefined'){
  document.querySelectorAll('.tab')[4].click();
