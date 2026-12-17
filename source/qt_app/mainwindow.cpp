@@ -7,6 +7,10 @@
 #include <QDesktopServices>
 #include <QVersionNumber>
 #include <QProcess>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <wlanapi.h>
+#endif
 #include "pcrenderer.h"
 #include <QCheckBox>
 #include <QColorDialog>
@@ -51,6 +55,49 @@
 #include <QStyle>
 
 namespace {
+bool joinSetupNetwork() {
+#ifdef Q_OS_WIN
+    HANDLE client = nullptr;
+    DWORD negotiated = 0;
+    if (WlanOpenHandle(2, nullptr, &negotiated, &client) != ERROR_SUCCESS) return false;
+    WLAN_INTERFACE_INFO_LIST *interfaces = nullptr;
+    bool started = false;
+    if (WlanEnumInterfaces(client, nullptr, &interfaces) == ERROR_SUCCESS) {
+        DOT11_SSID target{};
+        target.uSSIDLength = 9;
+        memcpy(target.ucSSID, "BallClock", target.uSSIDLength);
+        for (DWORD i=0; i<interfaces->dwNumberOfItems && !started; ++i) {
+            const GUID &adapter = interfaces->InterfaceInfo[i].InterfaceGuid;
+            WLAN_AVAILABLE_NETWORK_LIST *networks = nullptr;
+            if (WlanGetAvailableNetworkList(client, &adapter, 0, nullptr, &networks) != ERROR_SUCCESS)
+                continue;
+            for (DWORD j=0; j<networks->dwNumberOfItems; ++j) {
+                const auto &network = networks->Network[j];
+                if (network.dot11Ssid.uSSIDLength != target.uSSIDLength ||
+                    memcmp(network.dot11Ssid.ucSSID, target.ucSSID, target.uSSIDLength)) continue;
+                WLAN_CONNECTION_PARAMETERS params{};
+                params.dot11BssType = dot11_BSS_type_infrastructure;
+                if (network.strProfileName[0]) {
+                    params.wlanConnectionMode = wlan_connection_mode_profile;
+                    params.strProfile = network.strProfileName;
+                } else if (!network.bSecurityEnabled) {
+                    params.wlanConnectionMode = wlan_connection_mode_discovery_unsecure;
+                    params.pDot11Ssid = &target;
+                } else continue;
+                started = WlanConnect(client, &adapter, &params, nullptr) == ERROR_SUCCESS;
+                if (started) break;
+            }
+            WlanFreeMemory(networks);
+        }
+        WlanFreeMemory(interfaces);
+    }
+    WlanCloseHandle(client, nullptr);
+    return started;
+#else
+    return false;
+#endif
+}
+
 QSettings profileStore() {
     const QString testFile=qEnvironmentVariable("BALLCLOCK_PROFILE_FILE");
     if(!testFile.isEmpty()) return QSettings(testFile,QSettings::IniFormat);
@@ -89,7 +136,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
     m_networkAddress=new QLineEdit(profileStore().value("clockAddress","ballclock.local").toString());
     m_networkAddress->setPlaceholderText("IP или ballclock.local");m_networkAddress->setAccessibleName("IP-адрес часов"); row->addWidget(m_networkAddress,1);connectionLayout->addLayout(row);
     auto *connectionActions=new QHBoxLayout;connectionActions->setSpacing(8);
-    auto *refresh = new QPushButton("Обновить порты");connectionActions->addWidget(refresh);
+    auto *refresh = new QPushButton("Обновить порты");refresh->setVisible(false);connectionActions->addWidget(refresh);
     m_connect = new QPushButton("Подключить USB");m_connect->setObjectName("connectButton");m_connect->setProperty("primary",true);connectionActions->addWidget(m_connect,1);connectionLayout->addLayout(connectionActions);
     m_status = new QLabel("Ищем BallClock в домашней сети. Для первого подключения выберите «Настроить новые часы».");m_status->setProperty("role","hint");m_status->setTextFormat(Qt::PlainText);m_status->setWordWrap(true);connectionLayout->addWidget(m_status);
     auto *setup = new QPushButton("Настроить новые часы");
@@ -104,7 +151,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
         m_autoConnect = true;
         m_networkAddress->setText("192.168.4.1");
         m_status->setText("Выберите Wi-Fi BallClock. После подключения откроется настройка сети.");
-        QDesktopServices::openUrl(QUrl("ms-availablenetworks:"));
+        if (joinSetupNetwork()) {
+            m_status->setText("Подключаемся к сети BallClock…");
+            QTimer::singleShot(12000,this,[this] {
+                if (m_autoConnect && m_clock==m_wifi && !m_wifi->isReady())
+                    QDesktopServices::openUrl(QUrl("ms-availablenetworks:"));
+            });
+        } else QDesktopServices::openUrl(QUrl("ms-availablenetworks:"));
     });
     m_sidebarLayout->addWidget(connection);m_sidebarLayout->addStretch();m_workspaceLayout->addWidget(m_sidebarScroll);
     m_controls = new QWidget;m_controls->setObjectName("settingsPanel");auto *controls = new QVBoxLayout(m_controls);controls->setContentsMargins(0,0,0,0);
@@ -142,7 +195,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
     connect(m_connectionMode,&QComboBox::currentIndexChanged,this,[this,refresh](int index) {
         if(m_clock->isOpen()) return;
         m_clock=index==0 ? static_cast<ClockTransport *>(m_usb) : static_cast<ClockTransport *>(m_wifi);
-        refresh->setEnabled(index==0); updateConnectionUi();
+        refresh->setVisible(index==0); refresh->setEnabled(index==0); updateConnectionUi();
     });
     m_connectionMode->setCurrentIndex(1);
     updateConnectionUi();
@@ -221,7 +274,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbCloc
     connect(joinWifi,&QPushButton::clicked,this,[this]() {
         if(!m_clock->isReady()) { log("Сначала подключитесь к часам по USB или IP."); return; }
         if(!m_desired.value("apOnly").toInt() && m_desired.value("ssid").toString().isEmpty()) { log("Введите SSID и пароль в разделе Wi-Fi."); return; }
-        if (!m_desired.value("ssid").toString().isEmpty() && m_desired.value("apOnly").toInt())
+        if (!m_desired.value("ssid").toString().isEmpty() && m_desired.value("apOnly").toInt() && !m_dirty.contains("apOnly"))
             changed("apOnly","0");
         stageWifiPassword();
         m_joining = true;
