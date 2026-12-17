@@ -2,14 +2,14 @@
 
 **BallClock 3.0** поддерживает настройку по Wi-Fi, защищённое обновление прошивки и редактирование букв в Windows, Android и браузере.
 
-[Обновление прошивки 3.0u](docs/RELEASE-3.0u.md) добавляет резервную сеть Wi-Fi и диагностику обрывов. В приложении версия отображается как 3.0.1.
+[Обновление прошивки 3.0u2](docs/RELEASE-3.0u2.md) добавляет автоматические попытки в режимах 11g и 11b, расшифровку ошибок Wi-Fi и надпись PASS перед паролем восстановления. В приложении версия отображается как 3.0.2.
 
 ## Скачать
 
 | Компонент | Готовые файлы | Исходники |
 |---|---|---|
 | **ПО для ПК · Windows x64 · 3.0** | [Портативный ZIP](https://github.com/Apdulium-beep/BallClock/releases/download/v3.0/BallClock-PC-3.0-Windows-x64.zip) · [папка приложения](qt_app/) | [Qt-контроллер](source/qt_app/) · [лаунчер](source/launcher/) |
-| **Прошивка · ESP8266 / Wemos D1 mini · 3.0u** | [BIN 3.0u](https://github.com/Apdulium-beep/BallClock/releases/download/v3.0.1/BallClock-ESP8266-3.0.1.bin) · [firmware.bin](firmware/firmware.bin) | [Прошивка](firmware/) |
+| **Прошивка · ESP8266 / Wemos D1 mini · 3.0u2** | [BIN 3.0u2](https://github.com/Apdulium-beep/BallClock/releases/download/v3.0.2/BallClock-ESP8266-3.0.2.bin) · [firmware.bin](firmware/firmware.bin) | [Прошивка](firmware/) |
 | **Android · актуальная версия 3.0** | [Скачать APK](https://github.com/Apdulium-beep/BallClock/releases/download/v3.0/BallClock-3.0.apk) · [APK в корне](BallClock-3.0.apk) | [Android-приложение](source/android/) |
 
 [Все релизы](https://github.com/Apdulium-beep/BallClock/releases) ·
@@ -20,7 +20,7 @@
 
 [Переход с 2.0, настройка Wi-Fi, восстановление и обновление OTA](docs/RELEASE-3.0.md)
 
-Для первой установки 3.0 используйте обычный BIN по USB. Для последующих обновлений через приложение выбирайте [подписанный файл OTA](https://github.com/Apdulium-beep/BallClock/releases/download/v3.0.1/BallClock-ESP8266-OTA-3.0.1.bin).
+Для первой установки 3.0 используйте обычный BIN по USB. Для последующих обновлений через приложение выбирайте [подписанный файл OTA](https://github.com/Apdulium-beep/BallClock/releases/download/v3.0.2/BallClock-ESP8266-OTA-3.0.2.bin).
 
 ## Возможности
 
