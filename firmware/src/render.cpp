@@ -188,6 +188,16 @@ void drawFrame(CRGB* leds, uint8_t h, uint8_t m, uint32_t ms, bool timeOk, bool 
   }
 }
 
+void drawPasswordLabel(CRGB* leds) {
+  uint64_t mask[INFO_GLYPH_HEIGHT];
+  infoRaster("PASS", 2, (geo::W-infoTextWidth("PASS"))/2, mask);
+  for(int i=0;i<geo::LED_COUNT;++i) {
+    const int row=geo::ledRow[i]-1;
+    const bool lit=row>=0 && row<INFO_GLYPH_HEIGHT && (mask[row] & (uint64_t(1)<<geo::ledX[i]));
+    leds[i]=lit?CRGB::White:CRGB::Black;
+  }
+}
+
 void drawNumber(CRGB* leds, uint16_t n) {
   char buf[6]; snprintf(buf, sizeof(buf), "%u", n);
   const uint8_t len = strlen(buf), w = len * 4 - 1, start = (geo::W - w) / 2;

@@ -48,7 +48,7 @@ String clockStateJson() {
   char tb[12]; time_t now = time(nullptr); tm t; localtime_r(&now, &t);
   snprintf(tb, sizeof(tb), "%02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
   const String ip = netConnected() ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
-  return "{\"device\":\"ballclock\",\"firmware_version\":\"3.0.1\",\"api_version\":1,\"protocol\":3,\"custom_font\":true,\"scan\":"+netScanJson()+",\"feeds\":"+feedsJson()+",\"art\":"+artJson(S.bmode==BG_DRAW)+",\"s\":" + settingsToJson() + ",\"t\":{\"time\":\"" + String(tb)
+  return "{\"device\":\"ballclock\",\"firmware_version\":\"3.0.2\",\"api_version\":1,\"protocol\":3,\"custom_font\":true,\"scan\":"+netScanJson()+",\"feeds\":"+feedsJson()+",\"art\":"+artJson(S.bmode==BG_DRAW)+",\"s\":" + settingsToJson() + ",\"t\":{\"time\":\"" + String(tb)
     + "\",\"synced\":" + String(timeValid() ? 1 : 0) + ",\"adc\":" + String((int)lightAvg)
     + ",\"night\":" + String(nightActive ? 1 : 0) + ",\"brightness\":" + String(gBright)
     + ",\"remote\":" + String(remoteEnabled && millis()-remoteAt < 1500 ? 1 : 0) + ",\"ip\":\"" + ip
@@ -58,6 +58,7 @@ String clockStateJson() {
     + ",\"internet\":" + String(netVerified()?1:0)
     + ",\"wifiProfile\":" + String(S.apOnly?0:netOnBackup()?2:1)
     + ",\"wifiReason\":" + String(netDisconnectReason())
+    + netDiagnostics()
     + ",\"apPasswordSupported\":1,\"apSecured\":" + String(S.apPass[0]?1:0)
     + ",\"apActiveSecured\":" + String(netApSecured()?1:0)
     + ",\"wifiMode\":" + String((int)WiFi.getMode()) + ",\"channel\":" + String(WiFi.channel())
@@ -292,11 +293,19 @@ void loop() {
 
   updateBrightness();
   const uint32_t t0 = micros();
-  if (remoteEnabled && millis()-remoteAt < 1500) {
+  static bool showingRecovery=false;
+  static uint32_t recoveryStart=0;
+  const bool showKey=*netRecoveryKey() && !WiFi.softAPgetStationNum() && !remote;
+  if(showKey && !showingRecovery) recoveryStart=millis();
+  showingRecovery=showKey;
+  const uint32_t phase=(millis()-recoveryStart)%12000u;
+  if (remote) {
     for(int i=0;i<geo::LED_COUNT;++i) leds[i]=remoteLeds[i];
-  } else if (*netRecoveryKey() && !WiFi.softAPgetStationNum() && millis()%12000u < 6000u) {
+  } else if (showKey && phase < 2000u) {
+    drawPasswordLabel(leds);
+  } else if (showKey && phase < 8000u) {
     char part[5] = {};
-    memcpy(part, netRecoveryKey() + (millis()%12000u < 3000u ? 0 : 4), 4);
+    memcpy(part, netRecoveryKey() + (phase < 5000u ? 0 : 4), 4);
     drawNumber(leds, atoi(part));
   } else if (ipShowStart && millis() - ipShowStart < 8000UL) {       // после подключения показываем IP по частям: 4 числа по 2 с
     drawNumber(leds, WiFi.localIP()[(millis() - ipShowStart) / 2000]);

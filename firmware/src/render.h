@@ -8,3 +8,4 @@ void drawFrame(CRGB* leds, uint8_t hour, uint8_t minute, uint32_t ms, bool timeO
 
 // Показывает число 0..999 (например, часть IP-адреса) на чёрном фоне.
 void drawNumber(CRGB* leds, uint16_t n);
+void drawPasswordLabel(CRGB* leds);

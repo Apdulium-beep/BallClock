@@ -94,6 +94,13 @@ async function flush(){if(flushing){await flushing;return Object.keys(pend).leng
 async function saveAll(){try{clearTimeout(timer);await flush();const r=revision,j=await post('/api/save');if(!j.saved)throw Error('save_failed');if(r===revision){T.saved=1;info();return true}else $('#saveStatus').textContent='Есть новые изменения — сохраните ещё раз.'}catch(e){showError()}return false}
 async function syncTime(){adopt(await post('/api/settime',{epoch:Math.floor(Date.now()/1000),tz:Number.isFinite(S.gmt)?S.gmt:-new Date().getTimezoneOffset()}));layout();info()}
 let installedVersion='', handoff='', releaseFile=null;
+function phyName(n){return ['—','11b','11g','11n'][n]||'—'}
+function disconnectText(t){
+ if(!t.wifiReason)return '—';
+ const reasons={1:'Причина не указана',2:'Истекло время аутентификации',3:'Выход из сети',4:'Истекло время ассоциации',5:'Точка перегружена',6:'Нет аутентификации',7:'Нет ассоциации',8:'Отключение станции',9:'Требуется аутентификация',11:'Неподдерживаемые каналы',13:'Неверные параметры сети',14:'Ошибка целостности MIC',15:'Тайм-аут обмена ключами',16:'Тайм-аут группового ключа',17:'Несовпадение параметров защиты',18:'Недопустимый групповой шифр',19:'Недопустимый парный шифр',20:'Несовместимый способ входа',21:'Версия RSN не поддерживается',22:'Ошибка параметров RSN',23:'Ошибка 802.1X',24:'Шифр отклонён',200:'Потерян сигнал точки',201:'Точка не найдена',202:'Ошибка аутентификации',203:'Ошибка ассоциации',204:'Тайм-аут обмена ключами'};
+ const detail=t.reasonProfile?' · '+(t.reasonProfile===2?'резерв':'основная')+' · '+phyName(t.reasonPhy)+' · '+t.reasonAge+' с назад':'';
+ return (reasons[t.wifiReason]||'Разрыв связи')+' ('+t.wifiReason+')'+detail;
+}
 async function applyNetwork(){
  if(!W.ssid)throw Error('Выберите сеть');
  await flush();
@@ -394,7 +401,10 @@ const UI=[
 ['WiFi',[{t:'info',l:'Соединение',f:()=>T.wifi==2?'Роутер · '+T.ip:T.ap?'BallClock · '+T.ip:'Подключение…'},{t:'apSecurity'},{k:'showIp',t:'sw',l:'Показывать IP на часах'},{t:'ssid',l:'Сеть роутера · 2,4 ГГц'},{t:'btn',l:'Обновить список сетей',a:scan},{t:'info',l:'Поиск сетей',f:()=>wifiScanning||SCAN.scanning?'Идёт поиск…':SCAN.error?'Поиск не удался. Повторите через несколько секунд.':(SCAN.nets||[]).length?'Найдено: '+SCAN.nets.length:'Нажмите «Обновить список сетей»'},{t:'pwd',loc:'pass',l:'Пароль выбранной сети'},{t:'txt',loc:'ssid2',l:'Резервная сеть 2,4 ГГц (необязательно)',if:s=>'ssid2' in s},
 {t:'pwd',loc:'pass2',l:'Пароль резервной сети',if:s=>'ssid2' in s},
 {t:'info',l:'Профиль Wi-Fi',f:()=>T.wifiProfile===2?'Резервный':T.wifiProfile===1?'Основной':'Точка доступа',if:s=>'ssid2' in s},
-{t:'info',l:'Код последнего обрыва',f:()=>T.wifiReason||'—',if:s=>'ssid2' in s},
+{k:'wifiCompat',t:'sw',l:'Пробовать 11g и 11b при сбое',if:s=>'wifiCompat' in s},
+{t:'info',l:'Радиорежим',f:()=>phyName(T.wifiPhy)+(T.wifiPhyFailed?' · смена не удалась':''),if:s=>'wifiCompat' in s},
+{t:'info',l:'Запуски подключения',f:()=>String(T.wifiAttempts||0),if:s=>'wifiCompat' in s},
+{t:'info',l:'Последний обрыв',f:()=>disconnectText(T),if:s=>'ssid2' in s},
 {t:'btn',l:'Подключить к роутеру',a:applyNetwork}]]];
 function row(it){const r=document.createElement(it.t==='sw'||it.t==='col'?'div':'label');r.className='r';const sp=document.createElement('span');sp.textContent=it.l;let c;const v=it.loc?W[it.loc]:(it.get?it.get(S[it.k]):S[it.k]);switch(it.t){
 case 'choice':{r.className='r choices';r.append(sp);const grid=document.createElement('div');grid.className='choice-grid';const options=OPT[it.k].map((name,i)=>({name,i,swatch:it.k==='pal'?SWATCH[i]:null})).filter(o=>it.k!=='bmode'||o.i!==4);if(it.k==='pal')savedGradients().forEach(g=>options.push({name:g.name,i:9+g.slot,swatch:g.colors.map(c=>'#'+c).join(',')}));options.forEach(({name,i,swatch})=>{const b=document.createElement('button');b.type='button';b.className='choice'+(+v===i?' active':'');b.setAttribute('aria-pressed',String(+v===i));b.setAttribute('data-choice',it.k+'-'+i);if(swatch){const sw=document.createElement('span');sw.className='swatch';sw.style.background='linear-gradient(100deg,'+swatch+')';b.append(sw)}const text=document.createElement('span');text.textContent=name;b.append(text);b.onclick=()=>{send(it.k,i);layout(true)};grid.append(b)});r.append(grid);return r}
