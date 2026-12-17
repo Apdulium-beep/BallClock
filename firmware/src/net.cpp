@@ -120,7 +120,7 @@ static void startAP(bool force=false) {
   if (recovered && !S.apPass[0] && !recoveryKey[0]) {
 #ifdef ARDUINO
     snprintf(recoveryKey, sizeof(recoveryKey), "%04u%04u",
-             1000u + os_random() % 9000u, 1000u + os_random() % 9000u);
+             unsigned(1000u + os_random() % 9000u), unsigned(1000u + os_random() % 9000u));
 #else
     strcpy(recoveryKey, "12345678");
 #endif

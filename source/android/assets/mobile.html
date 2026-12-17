@@ -112,7 +112,7 @@ async function watchJoin(){
  for(let i=0;i<45&&attempt===joinAttempt;i++){
   await new Promise(resolve=>setTimeout(resolve,1500));
   try{
-   const state=await previewJson('/api/state');
+   const state=await previewJson('/api/v1/info');
    if(attempt!==joinAttempt)return;
    if(state.t.wifi!==2)continue;
    $('#joinStatus').textContent='Часы в локальной сети. Проверяем интернет…';
@@ -122,7 +122,21 @@ async function watchJoin(){
    $('#joinStatus').textContent='Подключено. Адрес часов http://'+ip+'/. Вернитесь в домашнюю сеть.';
    if(location.hostname==='192.168.4.1'&&ip!==location.hostname){
     handoff=ip;
-    if(!/; wv\)/.test(navigator.userAgent))setTimeout(()=>location.replace('http://'+ip+'/'),15000);
+    if(!/; wv\)/.test(navigator.userAgent)){
+     const target='http://'+ip+'/';
+     const link=document.createElement('a');
+     link.href=target;
+     link.textContent=' Открыть управление';
+     $('#joinStatus').append(link);
+     for(let retry=0;retry<30;retry++){
+      await new Promise(resolve=>setTimeout(resolve,2000));
+      if(attempt!==joinAttempt)return;
+      try{
+       const probe=await fetch(target+'api/v1/info',{cache:'no-store',redirect:'error'});
+       if((await probe.json()).device==='ballclock'){location.replace(target);return}
+      }catch(e){}
+     }
+    }
    }
    return;
   }catch(e){}
@@ -174,12 +188,20 @@ $('#sendFont').onclick=async()=>{
  }catch(e){$('#fontResult').textContent='Часы не подтвердили запись. Повторите отправку.'}
 };
 $('#checkRelease').onclick=async()=>{
+ releaseFile=null;
  try{
   const r=await fetch('https://api.github.com/repos/Apdulium-beep/BallClock/releases/latest');
   const release=await r.json();
   const asset=release.assets.find(a=>/^BallClock-ESP8266-OTA-[\d.]+\.bin$/.test(a.name));
   if(!asset||!asset.browser_download_url.startsWith('https://github.com/Apdulium-beep/BallClock/releases/download/'))throw Error();
-  releaseFile=asset.browser_download_url;
+  if(!/^v\d+\.\d+(\.\d+)?$/.test(release.tag_name))throw Error();
+  const version=release.tag_name.slice(1);
+  if(version.localeCompare(installedVersion,undefined,{numeric:true})<=0){
+   releaseFile=null;
+   $('#otaResult').textContent='Установлена актуальная версия '+installedVersion;
+   return;
+  }
+  releaseFile='https://raw.githubusercontent.com/Apdulium-beep/BallClock/'+release.tag_name+'/firmware/'+asset.name;
   $('#otaResult').textContent='Последняя версия '+release.tag_name+'. Можно установить её или выбрать файл.';
  }catch(e){$('#otaResult').textContent='Проверка недоступна. Выберите подписанный файл OTA.'}
 };
@@ -216,7 +238,7 @@ $('#install').onclick=async()=>{
   for(let i=0;i<30;i++){
    await new Promise(resolve=>setTimeout(resolve,2500));
    try{
-    const j=await previewJson('/api/state');
+    const j=await previewJson('/api/v1/info');
     if(j.device==='ballclock'){location.reload();return}
    }catch(e){}
   }
@@ -240,7 +262,7 @@ async function applyApSecurity(){
 }
 function apSecurityControls(){
  const box=document.createElement('div');box.className='ap-security';box.setAttribute('data-ap-security','true');
- const heading=document.createElement('h3');heading.textContent='Пароль точки BallClock · 2.0';box.append(heading);
+ const heading=document.createElement('h3');heading.textContent='Пароль точки BallClock';box.append(heading);
  const note=document.createElement('p');note.className='note';note.textContent='Это пароль сети часов, не домашнего роутера. После применения устройства отключатся от точки. Пароль можно изменить или удалить через USB.';box.append(note);
  if(!T.apPasswordSupported){const hint=document.createElement('p');hint.textContent='Для этой настройки обновите прошивку часов до 2.0.';box.append(hint);return box}
  if(AP.enabled===null||!AP.dirty&&!AP.busy&&!AP.pass)AP.enabled=!!T.apSecured;
@@ -400,6 +422,7 @@ async function fetchPreview(){const generation=preview.generation,began=Date.now
 window.BallClockPreview={tick(lastSeq){const now=Date.now();if(!AP.busy&&!preview.busy&&!flushing&&!drawingBusy&&!gradientBusy&&!Object.keys(pend).length&&now>=preview.next)fetchPreview();const age=preview.lastFrame?now-preview.lastFrame:-1,controls=lastControlContact&&now-lastControlContact<12000;const kind=age>=0&&age<3000?'live':controls?'preview_error':preview.failures?'offline':'connecting';return {seq:preview.seq,rgb:preview.seq!==lastSeq?preview.rgb:null,kind,handoff,error:preview.error,age,controls:!!controls}},stop(){preview.generation++;if(preview.controller)preview.controller.abort();preview.controller=null;preview.busy=false;preview.next=0}};
 setInterval(()=>{if(!document.hidden&&GROUPS[tab].name==='Рисование')paintDrawing()},40);
 (async()=>{try{adopt(await(await fetch('/api/state')).json());W.ssid=S.ssid;layout(true);
+if(T.ap&&T.wifi===2&&typeof location!=='undefined'&&location.hostname==='192.168.4.1')watchJoin();
 if(T.ap&&T.wifi!==2&&typeof location!=='undefined'){
  document.querySelectorAll('.tab')[4].click();
  scan();

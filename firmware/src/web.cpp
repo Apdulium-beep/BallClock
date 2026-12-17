@@ -123,7 +123,7 @@ void webBegin() {
       uint16_t rows[INFO_GLYPH_HEIGHT];
       infoGlyphRows(*c, 2, rows);
       for (uint16_t mask : rows) {
-        char hex[4];
+        char hex[5];
         snprintf(hex, sizeof(hex), "%03x", unsigned(mask));
         data += hex;
       }
@@ -157,7 +157,17 @@ void webBegin() {
     if(!artDelete(slot.toInt())){apiError(500,"save_failed");return;}server.send(200,"application/json",F("{\"ok\":true,\"saved\":true}"));
   });
   server.on("/api/v1/info",HTTP_GET,[]() {
-    server.send(200,"application/json",F("{\"device\":\"ballclock\",\"api_version\":1,\"protocol\":3,\"led_count\":128,\"frame_format\":\"rgb8-hex\",\"display_readback\":true,\"lease_ms\":1500}"));
+    server.sendHeader("Access-Control-Allow-Origin","http://192.168.4.1");
+    server.sendHeader("Cache-Control", "no-store");
+    String info = F("{\"device\":\"ballclock\",\"api_version\":1,\"protocol\":3,\"led_count\":128,\"frame_format\":\"rgb8-hex\",\"display_readback\":true,\"lease_ms\":1500");
+    info += F(",\"t\":{\"wifi\":");
+    info += netConnected() ? "2" : "0";
+    info += F(",\"internet\":");
+    info += netVerified() ? "1" : "0";
+    info += F(",\"ip\":\"");
+    info += WiFi.localIP().toString();
+    info += F("\"}}");
+    server.send(200, "application/json", info);
   });
   server.on("/api/v1/settings",HTTP_POST,[]() {
     if(!apiWriteAllowed()) return;

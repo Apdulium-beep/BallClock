@@ -133,6 +133,8 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
     private final Runnable previewLoop=new Runnable() {
         @Override public void run() {
             if(!visible) return;
+            if (!pageLoaded && wifi!=null && android.os.SystemClock.elapsedRealtime() >= nextSearch)
+                discoverClock();
             if(!pageLoaded || wifi==null || clockWifi.isRequesting() || permissionPromptShowing || permissionRequestInFlight || closing) { ui.postDelayed(this,200); return; }
             final int generation=previewGeneration;
             web.evaluateJavascript("typeof BallClockPreview==='object'?BallClockPreview.tick("+lastFrameSeq+"):null",value->{
@@ -251,7 +253,7 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
                 }
                 final String url = request.getUrl().toString();
                 if (url.equals("https://api.github.com/repos/Apdulium-beep/BallClock/releases/latest")
-                    || url.startsWith("https://github.com/Apdulium-beep/BallClock/releases/download/")) return null;
+                    || url.startsWith("https://raw.githubusercontent.com/Apdulium-beep/BallClock/")) return null;
                 return trusted(request.getUrl()) ? null : new WebResourceResponse("text/plain", "UTF-8",
                         403, "Local device only", null, new ByteArrayInputStream(new byte[0]));
             }
@@ -389,7 +391,7 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==91){permissionRequestInFlight=false;
             if(!visible)return;
-            if(checkSelfPermission(WifiLeasePolicy.permission(Build.VERSION.SDK_INT))==PackageManager.PERMISSION_GRANTED)ensureAutoConnection(false);
+            if(checkSelfPermission(WifiLeasePolicy.permission(Build.VERSION.SDK_INT))==PackageManager.PERMISSION_GRANTED)ensureAutoConnection(true);
             else new AlertDialog.Builder(this).setMessage("Автоподключение не разрешено. Можно подключиться вручную или разрешить доступ в настройках приложения.")
                 .setPositiveButton("Настройки приложения",(dialog,which)->openSystemActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))))
                 .setNegativeButton("Вручную",(dialog,which)->openWifi()).show();
@@ -448,7 +450,7 @@ public final class MainActivity extends Activity implements ClockWifiSession.Lis
         Object decoded=new JSONTokener(value).nextValue();
         JSONObject result=decoded instanceof JSONObject?(JSONObject)decoded:new JSONObject((String)decoded);
         String handoff = result.optString("handoff","");
-        if (handoff.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}") &&
+        if (clockHost.equals("192.168.4.1") && handoff.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}") &&
             java.net.InetAddress.getByName(handoff).isSiteLocalAddress() && !handoff.equals(clockHost)) {
             getPreferences(MODE_PRIVATE).edit().putString("lanHost",handoff).apply();
             clockWifi.release();
