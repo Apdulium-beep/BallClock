@@ -67,6 +67,8 @@ const Field FIELDS[] = {
   {"showIp",  K_BOOL,  &S.showIp,  0, 0,    0, false},
   {"ssid",    K_STR,   S.ssid,     0, 0, sizeof(S.ssid), false},
   {"pass",    K_STR,   S.pass,     0, 0, sizeof(S.pass), true},
+  {"ssid2",   K_STR,   S.ssid2,    0, 0, sizeof(S.ssid2), false},
+  {"pass2",   K_STR,   S.pass2,    0, 0, sizeof(S.pass2), true},
   {"apPass",  K_STR,   S.apPass,   0, 0, sizeof(S.apPass), true},
   {"netData",K_BOOL,&S.netData,0,0,0,false},
   {"netAutoTZ",K_BOOL,&S.netAutoTZ,0,0,0,false},

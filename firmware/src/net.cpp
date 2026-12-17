@@ -21,6 +21,17 @@ static void discoverTick() {
 
 static uint32_t lostAt, lastProbe, verifiedAt, lastRetry;
 static bool verified, recovered, initialJoin;
+static bool backup;
+static uint32_t connectedAt;
+static constexpr uint32_t STABLE_MS = 15000u;
+bool netOnBackup() { return backup && !S.apOnly; }
+
+static void joinProfile(bool second) {
+  backup = second && S.ssid2[0] && strcmp(S.ssid, S.ssid2);
+  lastRetry = millis();
+  // Direct association also works when the SSID is absent from the UI scan.
+  WiFi.begin(backup ? S.ssid2 : S.ssid, backup ? S.pass2 : S.pass);
+}
 static char recoveryKey[9] = {};
 
 static bool internetReachable() {
@@ -142,7 +153,7 @@ void netBegin() {
   if (!S.apOnly && S.ssid[0]) {
     WiFi.mode(WIFI_STA);
     ap = false;
-    WiFi.begin(S.ssid, S.pass);
+    joinProfile(false);
   } else startAP(true);
 #ifdef ARDUINO
   discovery.begin(4210);
@@ -163,6 +174,7 @@ void netConnect(const char* ssid, const char* pass) {
   if(WiFi.getMode()!=wanted)WiFi.mode(wanted);
   ap=apConfigured(); if(!ap)startAP();
   wasConn=false;
+  backup=false;
   if(!S.apOnly && ssid[0])WiFi.begin(ssid,pass);
 }
 
@@ -178,14 +190,15 @@ void netTick() {
   const uint32_t now = millis();
   const bool router = !S.apOnly && S.ssid[0];
   const bool c = router && WiFi.status() == WL_CONNECTED;
+  if (c && !wasConn) connectedAt = now;
   if (!c && wasConn) {
-    lostAt = lastRetry = now;
+    // A brief DHCP lease must not keep restarting the failover timer.
+    if (now - connectedAt >= STABLE_MS) lostAt = lastRetry = now;
     verified = false;
     MDNS.end();
   }
   if (router && !c && !scanning && now - lastRetry >= 30000u) {
-    lastRetry = now;
-    WiFi.begin(S.ssid, S.pass);
+    joinProfile(!backup);
   }
   if (router && !c && !initialJoin && now - lostAt >= 60000u) recovered = true;
   if (c && !verified && !scanning && (!wasConn || now - lastProbe >= 15000u)) {
@@ -193,7 +206,7 @@ void netTick() {
     verified = internetReachable();
     if (verified) verifiedAt = millis();
   }
-  if (c && verified && millis() - verifiedAt >= 12000u && !scanning) {
+  if (c && verified && millis() - verifiedAt >= 12000u && now - connectedAt >= STABLE_MS && !scanning) {
     if (!(WiFi.getMode() & WIFI_AP) || WiFi.mode(WIFI_STA)) {
       ap = recovered = initialJoin = false;
       recoveryKey[0] = 0;

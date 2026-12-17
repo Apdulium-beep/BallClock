@@ -39,7 +39,8 @@ struct HostWifi {
   bool softAP(const char* name,const char* password,int ch,bool hide,int) {
     ++apCalls;if(!apOk)return false;apName=name;apPassword=password;currentChannel=ch;hidden=hide;return true;
   }
-  void begin(const char*,const char*) { ++beginCalls; }
+  std::string joined, credential;
+  void begin(const char* name,const char* key) { ++beginCalls;joined=name;credential=key; }
   void disconnect() { connectionStatus=0; }
   void softAPdisconnect(bool) { ++apDisableCalls;apName.clear(); }
   int status() const { return connectionStatus; }

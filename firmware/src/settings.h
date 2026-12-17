@@ -40,6 +40,8 @@ struct Settings {
   bool     showIp = true;
   char     ssid[33] = "";
   char     pass[65] = "";
+  char     ssid2[33] = "";
+  char     pass2[65] = "";
   char     apPass[64] = ""; // independent WPA2 password for BallClock; empty preserves legacy open AP
   // External requests stay off until the user configures home Wi-Fi and opts in.
   bool netData=false,netAutoTZ=false,feedNight=false,feedStale=false,coinRub=false;
