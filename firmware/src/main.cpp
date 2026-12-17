@@ -13,6 +13,7 @@
 #include "remotecontrol.h"
 #include "framecodec.h"
 #include "art.h"
+#include "infofontstorage.h"
 #include "feeds.h"
 
 CRGB leds[geo::LED_COUNT];
@@ -47,7 +48,7 @@ String clockStateJson() {
   char tb[12]; time_t now = time(nullptr); tm t; localtime_r(&now, &t);
   snprintf(tb, sizeof(tb), "%02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
   const String ip = netConnected() ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
-  return "{\"device\":\"ballclock\",\"firmware_version\":\"2.0\",\"api_version\":1,\"protocol\":3,\"scan\":"+netScanJson()+",\"feeds\":"+feedsJson()+",\"art\":"+artJson(S.bmode==BG_DRAW)+",\"s\":" + settingsToJson() + ",\"t\":{\"time\":\"" + String(tb)
+  return "{\"device\":\"ballclock\",\"firmware_version\":\"2.0\",\"api_version\":1,\"protocol\":3,\"custom_font\":true,\"scan\":"+netScanJson()+",\"feeds\":"+feedsJson()+",\"art\":"+artJson(S.bmode==BG_DRAW)+",\"s\":" + settingsToJson() + ",\"t\":{\"time\":\"" + String(tb)
     + "\",\"synced\":" + String(timeValid() ? 1 : 0) + ",\"adc\":" + String((int)lightAvg)
     + ",\"night\":" + String(nightActive ? 1 : 0) + ",\"brightness\":" + String(gBright)
     + ",\"remote\":" + String(remoteEnabled && millis()-remoteAt < 1500 ? 1 : 0) + ",\"ip\":\"" + ip
@@ -176,6 +177,11 @@ void handleSerial() {
   } else if(l=="feed refresh") {feedsRefresh();Serial.println(F("ok"));
   } else if(l.startsWith("feed search ")) {Serial.println(feedsSearch(l.substring(12))?F("ok"):F("error search"));
   } else if(l.startsWith("feed show ")) {const String id=l.substring(10);char *end=nullptr;long n=strtol(id.c_str(),&end,10);Serial.println(id.length()&&end&&!*end&&feedsPreview(n)?F("ok"):F("error unavailable"));
+  } else if(l.startsWith("font put ")) {
+    if(!clockControlAllowed("usb")) { Serial.println(F("error busy")); return; }
+    const String data = l.substring(9);
+    if (!infoCustomValid(data.c_str(), data.length())) Serial.println(F("error invalid_font"));
+    else Serial.println(infoFontSave(data.c_str()) ? F("ok") : F("error save_failed"));
   } else if(l.startsWith("art put ")) {
     if(!clockControlAllowed("usb")){Serial.println(F("error busy"));return;}
     const int sep=l.indexOf(' ',8),bar=l.indexOf('|',sep+1);const String slot=l.substring(8,sep);
@@ -261,6 +267,7 @@ void setup() {
   lightAvg = analogRead(LIGHT_PIN);
   settingsBegin();
   artBegin();
+  infoFontLoad();
   netBegin();
   timeApply();
   webBegin();

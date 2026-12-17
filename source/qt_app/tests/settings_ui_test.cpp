@@ -10,6 +10,8 @@
 #include <QDialogButtonBox>
 #include <QLineEdit>
 #include <QTimer>
+#include <QToolButton>
+#include "infotext.h"
 #include <QPushButton>
 #include "arteditor.h"
 #include <QSettings>
@@ -59,6 +61,34 @@ public:
         if(drawing.canvas->pixels[1].effect!=1||drawing.canvas->pixels[0].effect!=0||!artDataValid(drawing.encoded().constData()))return 11;
         drawing.tool->setCurrentIndex(1);drawing.effect->setCurrentIndex(3);drawing.phase->setValue(64);drawing.canvas->clicked(127);
         if(drawing.canvas->pixels[127].effect!=3||drawing.canvas->pixels[127].phase!=64)return 12;
+        bool changedDot = false;
+        QTimer::singleShot(0, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            for (auto *dot : dialog->findChildren<QToolButton *>()) {
+                if (dot->accessibleName() != "Ряд 1, точка 1") continue;
+                dot->click();
+                changedDot = dot->isChecked();
+                break;
+            }
+            dialog->accept();
+        });
+        window.editFont();
+        QSettings fontProfile(qEnvironmentVariable("BALLCLOCK_PROFILE_FILE"), QSettings::IniFormat);
+        const QByteArray fontData = fontProfile.value("infoFont").toByteArray();
+        if (!changedDot || !infoCustomValid(fontData.constData(), fontData.size()) ||
+            infoDecodeRow(fontData.constData()) != (infofont::rowMask('A', 0) | 1)) return 41;
+        bool restoredDot = false;
+        QTimer::singleShot(0, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            for (auto *dot : dialog->findChildren<QToolButton *>())
+                if (dot->accessibleName() == "Ряд 1, точка 1") restoredDot = dot->isChecked();
+            dialog->accept();
+        });
+        window.editFont();
+        if (!restoredDot) return 42;
+        std::puts("PASS: edited font rows persist and reopen in the native font editor.");
         std::puts("PASS: native drawing editor selected-pixel apply, brush, per-pixel phase and encoded export.");
         std::puts("PASS: clock-owned gradient names load in Qt without writes; visual dialog rename stages preset; incoming reads retain unsent edits.");
         std::puts("PASS: actual settings loaded without writes; auto-brightness retained; only edited fields dirty.");

@@ -23,6 +23,14 @@ int main(int argc,char **argv) {
     const int apBefore=completed;clock.send({"ap_password  exact + & = password "});
     if(!waitFor([&]{return completed>apBefore;})||errors||server.receivedApPassword!=" exact + & = password "||server.apPasswordChanges!=1||server.receivedPassword!=password||server.wifiConnects)return 11;
     const int clearBefore=completed;clock.send({"ap_password "});if(!waitFor([&]{return completed>clearBefore;})||!server.receivedApPassword.isEmpty()||server.apPasswordChanges!=2)return 12;
+    const QString fontData(465, 'f');
+    const int fontBefore = completed;
+    clock.send({"font put " + fontData});
+    if (!waitFor([&]{return completed > fontBefore;}) || errors || server.fontData != fontData) return 13;
+    server.fontSaved = false;
+    clock.send({"font put " + fontData});
+    if (!waitFor([&]{return errors == 1;}) || completed != fontBefore + 1) return 14;
+    errors = 0;
     server.failSave=true;const int oldCompleted=completed,oldStates=server.states;
     clock.send({"set bright 120","save","state"});
     if(!waitFor([&]() { return errors==1; }) || completed!=oldCompleted || server.states!=oldStates || clock.isBusy()) return 6;

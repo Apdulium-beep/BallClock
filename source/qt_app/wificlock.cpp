@@ -52,7 +52,7 @@ void WifiClock::send(const QStringList &commands) {
     if(isBusy()) { emit failure("Дождитесь завершения текущего запроса Wi-Fi."); return; }
     for(const auto &c:commands) {
         if(c.contains('\r') || c.contains('\n') || !(c=="state" || c=="?" || c=="save" || c=="stop" ||
-           c=="wifi_connect" || c=="wifi_scan" || c=="frame" || c=="feed refresh" || c.startsWith("ap_password ") || c.startsWith("feed search ") || c.startsWith("feed show ") || c.startsWith("art put ") || c.startsWith("art delete ") || c.startsWith("set ") || c.startsWith("time "))) {
+           c=="wifi_connect" || c=="wifi_scan" || c=="frame" || c=="feed refresh" || c.startsWith("ap_password ") || c.startsWith("feed search ") || c.startsWith("feed show ") || c.startsWith("font put ") || c.startsWith("art put ") || c.startsWith("art delete ") || c.startsWith("set ") || c.startsWith("time "))) {
             emit failure("Неподдерживаемая команда Wi-Fi."); return;
         }
     }
@@ -77,6 +77,7 @@ void WifiClock::next() {
     else if(m_pending=="feed refresh")request("/api/v1/feeds/refresh",{},true);
     else if(m_pending.startsWith("feed search "))request("/api/v1/feeds/search",form({{"q",m_pending.mid(12)}}),true);
     else if(m_pending.startsWith("feed show "))request("/api/v1/feeds/show",form({{"id",m_pending.mid(10)}}),true);
+    else if(m_pending.startsWith("font put "))request("/api/v1/font",form({{"data",m_pending.mid(9)}}),true);
     else if(m_pending.startsWith("art put ")) {
         const int space=m_pending.indexOf(' ',8),bar=m_pending.indexOf('|',space+1);
         if(space<0||bar<0){fail("Неверная картина",false);return;}
@@ -135,7 +136,7 @@ void WifiClock::finished(QNetworkReply *reply) {
         const QByteArray hex=json.value("rgb").toString().toLatin1();bool valid=hex.size()==768;for(char c:hex)valid&=(c>='0'&&c<='9')||(c>='a'&&c<='f')||(c>='A'&&c<='F');
         if(!valid){fail("Некорректный кадр часов.",false);return;}emit frameReceived(QByteArray::fromHex(hex));
     } else {
-        const bool requiresSave=command.startsWith("ap_password ") || command.startsWith("art ") || command=="save" || command=="stop" || command=="wifi_connect";
+        const bool requiresSave=command.startsWith("ap_password ") || command.startsWith("art ") || command.startsWith("font put ") || command=="save" || command=="stop" || command=="wifi_connect";
         if(!doc.isObject() || !json.value("ok").toBool() || (command=="pixels" && !json.value("displayed").toBool()) ||
            (requiresSave && !json.value("saved").toBool())) {
             fail("Часы не подтвердили запрос Wi-Fi.",false); return;

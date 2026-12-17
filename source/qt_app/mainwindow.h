@@ -45,6 +45,8 @@ private:
     void updateGradientChoices();
     void editGradient(bool existing);
     void editDrawing();
+    void editFont();
+    bool m_customFontSupported = false;
     void editInternet();
     void editApPassword();
     bool m_apPasswordApplying=false;

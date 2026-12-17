@@ -25,7 +25,7 @@ add_custom_command(OUTPUT "${ENGINE_DLL}"
         -o "${ENGINE_DLL}"
     DEPENDS native/clockengine.cpp native/fastled_subset.cpp native/clockengine.h native/Arduino.h
         ${REFERENCE_ROOT}/render.cpp ${REFERENCE_ROOT}/render.h ${REFERENCE_ROOT}/settings.h ${REFERENCE_ROOT}/gradient.h ${REFERENCE_ROOT}/artcodec.h
-        ${REFERENCE_ROOT}/feedcodec.h ${REFERENCE_ROOT}/infotext.h
+        ${REFERENCE_ROOT}/feedcodec.h ${REFERENCE_ROOT}/infotext.h ${REFERENCE_ROOT}/infofont_balanced5.h
         ${REFERENCE_ROOT}/font_diag.h ${REFERENCE_ROOT}/font_4x5.h ${REFERENCE_ROOT}/geometry.cpp ${REFERENCE_ROOT}/geometry.h
     VERBATIM)
 add_custom_target(clockengine ALL DEPENDS "${ENGINE_DLL}")

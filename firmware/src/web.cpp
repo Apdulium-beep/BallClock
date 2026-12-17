@@ -9,6 +9,7 @@
 #include "remotecontrol.h"
 #include <errno.h>
 #include "art.h"
+#include "infofontstorage.h"
 #include "feeds.h"
 
 static ESP8266WebServer server(80);
@@ -67,6 +68,13 @@ void webBegin() {
   server.on("/api/v1/feeds/refresh",HTTP_POST,[](){if(!apiWriteAllowed())return;feedsRefresh();server.send(200,"application/json",F("{\"ok\":true}"));});
   server.on("/api/v1/feeds/search",HTTP_POST,[](){if(!apiWriteAllowed())return;if(!feedsSearch(server.arg("q"))){apiError(400,"search_disabled_or_busy");return;}server.send(200,"application/json",F("{\"ok\":true}"));});
   server.on("/api/v1/feeds/show",HTTP_POST,[](){if(!apiWriteAllowed())return;const String id=server.arg("id");char *end=nullptr;long n=strtol(id.c_str(),&end,10);if(!id.length()||!end||*end||!feedsPreview(n)){apiError(400,"screen_unavailable");return;}server.send(200,"application/json",F("{\"ok\":true}"));});
+  server.on("/api/v1/font", HTTP_POST, []() {
+    if (!apiWriteAllowed()) return;
+    const String data = server.arg("data");
+    if (!infoCustomValid(data.c_str(), data.length())) { apiError(400, "invalid_font"); return; }
+    if (!infoFontSave(data.c_str())) { apiError(500, "save_failed"); return; }
+    server.send(200, "application/json", F("{\"ok\":true,\"saved\":true}"));
+  });
   server.on("/api/v1/art",HTTP_GET,[](){
     const String slot=server.arg("slot");if(slot.length()!=1||slot[0]<'0'||slot[0]>'7'){apiError(400,"invalid_slot");return;}
     server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",artGetJson(slot.toInt()));

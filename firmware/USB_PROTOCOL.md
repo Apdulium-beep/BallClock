@@ -17,6 +17,15 @@
   Not used to drive the desktop preview.
 - `sample <hour> <minute> <milliseconds>`: deterministic diagnostic renderer,
   returns `SAMPLE <768 hex>` for PC/firmware equivalence tests.
+- `font put <data>` stores the information font in LittleFS and activates it.
+  `ok` confirms storage. Firmware that supports this command exposes
+  `"custom_font":true` in state. Over Wi-Fi send `data` as a form field to
+  `POST /api/v1/font`; success includes `"saved":true`.
+  Encode five rows as three lowercase hex digits each, in this symbol order:
+  `ABCDEFGHIJKLMNPQRSTUVWXYZ-+.:/%`. The payload has 465 hex digits.
+  A row of `fff` inherits the built-in row. Other rows are physical masks
+  with bit `x+2` denoting half-column `x` and row parity matching bit parity.
+  `O` and the digits use the clock's selected digit font.
 - Original `?`, `T HH:MM`, `W` and `set` remain available.
 
 ## Disconnect behaviour

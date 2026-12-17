@@ -23,6 +23,9 @@
 #include <QDialogButtonBox>
 #include <QMessageBox>
 #include <QStandardItemModel>
+#include <QGridLayout>
+#include "geometry.h"
+#include "infotext.h"
 #include "gradient.h"
 #include "arteditor.h"
 #include "timezones.h"
@@ -340,6 +343,12 @@ void MainWindow::buildSettings(QVBoxLayout *layout) {
             connect(create,&QPushButton::clicked,this,[this]{editGradient(false);});
             connect(edit,&QPushButton::clicked,this,[this]{editGradient(true);});
         }
+        if (group.first == "Часы") {
+            auto *fontEditor = new QPushButton("Редактор букв");
+            fontEditor->setObjectName("editInfoFont");
+            form->addRow(fontEditor);
+            connect(fontEditor, &QPushButton::clicked, this, &MainWindow::editFont);
+        }
         if(group.first=="Рисование"){
             auto *note=new QLabel("Картины хранятся в часах и продолжают анимацию без ПК. Откройте редактор, чтобы выбрать шарики, цвет и эффекты.");note->setProperty("role","hint");note->setWordWrap(true);form->addRow(note);
             auto *drawing=new QPushButton("Открыть редактор картины");drawing->setObjectName("editDrawing");drawing->setProperty("action",true);form->addRow(drawing);connect(drawing,&QPushButton::clicked,this,&MainWindow::editDrawing);
@@ -377,6 +386,134 @@ void MainWindow::editApPassword(){
     if(QMessageBox::question(this,"Применить защиту BallClock?",dialog.password.isEmpty()?"Точка BallClock станет доступна БЕЗ пароля. Продолжить?":"Пароль будет сохранён в часах. Устройства отключатся от точки BallClock; подключитесь к ней с новым паролем. Продолжить?")!=QMessageBox::Yes)return;
     if(!m_clock->isReady()||m_clock->isBusy()){log("Соединение изменилось; повторите настройку пароля точки.");return;}
     m_apPasswordApplying=true;m_clock->send({"ap_password "+dialog.password});dialog.password.fill(QChar(0));
+}
+
+void MainWindow::editFont() {
+    QScopedValueRollback<bool> editing(m_artEditing, true);
+    QByteArray data = profileStore().value("infoFont").toByteArray();
+    if (!infoCustomValid(data.constData(), data.size())) data.fill('f', INFO_CUSTOM_SIZE);
+    auto settings = profileStore();
+
+    QDialog dialog(this);
+    dialog.setWindowTitle("Редактор букв BallClock");
+    dialog.resize(640, 470);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *picker = new QComboBox;
+    for (const char *symbol = infofont::KEYS; *symbol; ++symbol)
+        picker->addItem(QString(QChar::fromLatin1(*symbol)));
+    layout->addWidget(new QLabel("Символ"));
+    layout->addWidget(picker);
+
+    auto *grid = new QGridLayout;
+    layout->addLayout(grid);
+    QToolButton *tiles[INFO_GLYPH_HEIGHT][INFO_MASK_WIDTH] = {};
+    auto refresh = [&] {
+        for (int row = 0; row < INFO_GLYPH_HEIGHT; ++row) {
+            const int pos = (picker->currentIndex() * INFO_GLYPH_HEIGHT + row) * 3;
+            uint16_t bits = infoDecodeRow(data.constData() + pos);
+            if (bits == INFO_DEFAULT_ROW)
+                bits = infofont::rowMask(infofont::KEYS[picker->currentIndex()], row);
+            for (int x = row % 2; x < INFO_MASK_WIDTH; x += 2)
+                tiles[row][x]->setChecked(bits & (1u << x));
+        }
+    };
+    for (int row = 0; row < INFO_GLYPH_HEIGHT; ++row) {
+        for (int x = row % 2; x < INFO_MASK_WIDTH; x += 2) {
+            auto *tile = new QToolButton;
+            tiles[row][x] = tile;
+            tile->setCheckable(true);
+            tile->setFixedSize(28, 28);
+            tile->setStyleSheet("QToolButton { border-radius:14px; background:#344b63; }"
+                                "QToolButton:checked { background:#e9fff7; }");
+            tile->setAccessibleName(QString("Ряд %1, точка %2").arg(row + 1).arg(x / 2 + 1));
+            grid->addWidget(tile, row, x, 1, 2);
+            connect(tile, &QToolButton::clicked, &dialog, [&, row] {
+                uint16_t bits = 0;
+                for (int col = row % 2; col < INFO_MASK_WIDTH; col += 2)
+                    if (tiles[row][col]->isChecked()) bits |= 1u << col;
+                const int pos = (picker->currentIndex() * INFO_GLYPH_HEIGHT + row) * 3;
+                data.replace(pos, 3, QByteArray::number(bits, 16).rightJustified(3, '0'));
+                settings.setValue("infoFont", data);
+            });
+        }
+    }
+    connect(picker, &QComboBox::currentIndexChanged, &dialog, refresh);
+    auto *restore = new QPushButton("Сбросить выбранную букву");
+    connect(restore, &QPushButton::clicked, &dialog, [&] {
+        const int length = INFO_GLYPH_HEIGHT * 3;
+        data.replace(picker->currentIndex() * length, length, QByteArray(length, 'f'));
+        settings.setValue("infoFont", data);
+        refresh();
+    });
+    layout->addWidget(restore);
+    layout->addWidget(new QLabel("Текст на табло  ·  латиница, цифры и знаки"));
+    auto *sample = new QLineEdit("KHWNM");
+    sample->setMaxLength(32);
+    layout->addWidget(sample);
+    auto *preview = new LedMatrixWidget;
+    preview->setMinimumHeight(145);
+    layout->addWidget(preview, 1);
+
+    auto *status = new QLabel("Правки сохраняются на компьютере автоматически.");
+    status->setWordWrap(true);
+    layout->addWidget(status);
+    auto *upload = new QPushButton("Отправить шрифт на часы");
+    layout->addWidget(upload);
+    auto *transport = m_clock;
+    bool sending = false;
+    connect(upload, &QPushButton::clicked, &dialog, [&] {
+        if (!transport->isReady() || transport->isBusy()) {
+            status->setText("Подключите часы по USB или Wi-Fi и дождитесь завершения обмена.");
+            return;
+        }
+        if (!m_customFontSupported) {
+            status->setText("Для сохранения шрифта установите прошивку с поддержкой редактора.");
+            return;
+        }
+        sending = true;
+        upload->setEnabled(false);
+        status->setText("Отправляю шрифт на часы…");
+        transport->send({"font put " + QString::fromLatin1(data)});
+    });
+    auto finish = [&](const QString &message) {
+        if (!sending) return;
+        sending = false;
+        upload->setEnabled(true);
+        status->setText(message);
+    };
+    connect(transport, &ClockTransport::completed, &dialog, [&] { finish("Шрифт сохранён в памяти часов."); });
+    connect(transport, &ClockTransport::failure, &dialog, [&](const QString &error) { finish(error); });
+    connect(transport, &ClockTransport::readyChanged, &dialog, [&](bool ready) {
+        if (!ready) finish("Часы отключились. Правки сохранены на компьютере.");
+    });
+
+    QElapsedTimer elapsed;
+    elapsed.start();
+    QTimer ticker;
+    auto render = [&] {
+        memcpy(infoCustomFont, data.constData(), INFO_CUSTOM_SIZE);
+        const QByteArray text = sample->text().toUpper().toLatin1();
+        const int start = infoTextStart(text.constData(), geo::W, elapsed.elapsed() % 6000, 6000);
+        uint64_t rows[INFO_GLYPH_HEIGHT];
+        const uint8_t style = m_desired.value("font").toInt() == 1 ? 1 : 2;
+        infoRaster(text.constData(), style, start, rows);
+        QByteArray rgb(geo::LED_COUNT * 3, 0);
+        for (int led = 0; led < geo::LED_COUNT; ++led) {
+            const int y = geo::ledRow[led] - infofont::TOP_ROW;
+            if (y >= 0 && y < INFO_GLYPH_HEIGHT && (rows[y] & (uint64_t(1) << geo::ledX[led]))) {
+                rgb[led * 3] = char(233);
+                rgb[led * 3 + 1] = char(255);
+                rgb[led * 3 + 2] = char(247);
+            }
+        }
+        preview->setFrame(rgb);
+    };
+    connect(sample, &QLineEdit::textChanged, &dialog, [&] { elapsed.restart(); render(); });
+    connect(&ticker, &QTimer::timeout, &dialog, render);
+    refresh();
+    render();
+    ticker.start(55);
+    dialog.exec();
 }
 
 void MainWindow::editDrawing(){
@@ -449,6 +586,7 @@ void MainWindow::changed(const QString &key, const QString &value) {
 }
 
 void MainWindow::adoptState(const QJsonObject &state) {
+    m_customFontSupported = state.value("custom_font").toBool();
     const bool fromDevice=state.contains("protocol");
     if(fromDevice) {
         m_lastState.restart(); m_state=state.value("s").toObject(); m_telemetry=state.value("t").toObject();

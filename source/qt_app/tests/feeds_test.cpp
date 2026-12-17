@@ -36,16 +36,29 @@ int main(int argc,char **argv){
  CHECK(!feedParsePrices(R"({"error":[],"result":{"XXBTZUSD":{"c":["nan"]},"XETHZUSD":{"c":["0"]}}})",true,coinSymbols,prices,mask,day));
  FeedCity cities[5];CHECK(feedParseCities(R"({"results":[{"name":"Test","country_code":"RU","latitude":55.5,"longitude":37.5},{"name":"Bad","latitude":91,"longitude":0}]})",cities)==1);CHECK(feedLocationValid(cities[0].location));CHECK(feedParseCities("{}",cities)==0);CHECK(feedParseCities("{",cities)==-1);
   for(char c:std::string("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-+.:/%"))CHECK(infoGlyph(c));CHECK(!infoGlyph(' '));
-  const std::string alphabet="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const std::string alphabet="0123456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
   for(uint8_t style:{1,2})for(size_t i=0;i<alphabet.size();++i){CHECK(infoGlyph(alphabet[i],style)<(uint64_t(1)<<50));for(size_t j=i+1;j<alphabet.size();++j)CHECK(infoGlyph(alphabet[i],style)!=infoGlyph(alphabet[j],style));}
   for(uint8_t style:{1,2})for(char c:alphabet){uint16_t rows[5];infoGlyphRows(c,style,rows);for(int y=0;y<5;++y)for(int bit=0;bit<10;++bit)if(rows[y]&(1u<<bit))CHECK((bit&1)==(y&1));}
   for(uint8_t style:{1,2})for(int digit=0;digit<10;++digit){uint16_t rows[5];infoGlyphRows(char('0'+digit),style,rows);for(int y=0;y<5;++y){uint16_t expected=0;for(int col=0;col<(style==2?4:3);++col)if((style==2?FONT_4X5[digit][col]:FONT_DIAG[digit][col])&(1u<<y))expected|=1u<<(4+2*col-y);CHECK(rows[y]==expected);}}
-  for(uint8_t style:{1,2})for(const char *pair:{"O0","I1","B8","S5","Z2"}){uint64_t bits=infoGlyph(pair[0],style)^infoGlyph(pair[1],style);int count=0;while(bits){count+=bits&1;bits>>=1;}CHECK(count>=2);}
-  CHECK(infoTextWidth("")==0&&infoTextWidth("BTC")==11&&infoTextWidth("BTC 100000 USD")==51);
-  CHECK(infoTextStart("BTC",20,0,10000)==4&&infoTextStart("BTC",20,10000,10000)==4);
+  for(uint8_t style:{1,2})for(const char *pair:{"I1","B8","S5","Z2"}){uint64_t bits=infoGlyph(pair[0],style)^infoGlyph(pair[1],style);int count=0;while(bits){count+=bits&1;bits>>=1;}CHECK(count>=2);}
+  CHECK(infoTextWidth("")==0&&infoTextWidth("BTC")==14&&infoTextWidth("BTC 100000 USD")==57);
+  CHECK(infoTextStart("BTC",20,0,10000)==3&&infoTextStart("BTC",20,10000,10000)==3);
+  for (uint8_t style : {1, 2}) CHECK(infoGlyph('O', style) == infoGlyph('0', style));
+  std::string custom(INFO_CUSTOM_SIZE, 'f');
+  CHECK(infoCustomValid(custom.data(), custom.size()));
+  CHECK(!infoCustomValid(custom.data(), custom.size() - 1));
+  custom.replace(0, 3, "002");
+  CHECK(!infoCustomValid(custom.data(), custom.size()));
+  custom.replace(0, 3, "004");
+  CHECK(infoCustomValid(custom.data(), custom.size()));
+  std::memcpy(infoCustomFont, custom.data(), custom.size());
+  uint16_t customRows[INFO_GLYPH_HEIGHT];
+  infoGlyphRows('A', 2, customRows);
+  CHECK(customRows[0] == 4 && customRows[1] == infofont::rowMask('A', 1));
+  infoCustomFont[0] = 0;
   int previousStart=infoTextStart("BTC 100000 USD",20,0,10000);
   for(uint32_t ms=250;ms<=10000;ms+=250){int nextStart=infoTextStart("BTC 100000 USD",20,ms,10000);CHECK(nextStart<previousStart&&previousStart-nextStart<=2);previousStart=nextStart;}
-  CHECK(previousStart==-51&&infoTextStart("BTC 100000 USD",20,11000,10000)==-51);
+  CHECK(previousStart==-57&&infoTextStart("BTC 100000 USD",20,11000,10000)==-57);
  if(argc==5){std::string payloads[4];for(int i=0;i<4;++i){std::ifstream input(argv[i+1]);payloads[i]=std::string(std::istreambuf_iterator<char>(input),{});CHECK(!payloads[i].empty());}CHECK(feedParseWeather(payloads[0].c_str(),w));CHECK(w.mask==255);CHECK(feedParsePrices(payloads[1].c_str(),false,fiatSymbols,prices,mask,day,&usd));const char *liveCoins[]={"BTC","ETH","SOL"};CHECK(feedParsePrices(payloads[2].c_str(),true,liveCoins,prices,mask,day));CHECK(mask==7);CHECK(feedParseCities(payloads[3].c_str(),cities)>0);}
  std::puts("PASS: bounded fixed/chunked/close HTTP, zero vs missing weather, atomic parsing, CBR inverse rates, Kraken aliases/errors, city validation and information font.");
 }

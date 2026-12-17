@@ -1,65 +1,47 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
-#include "font_diag.h"
-#include "font_4x5.h"
+#include "infofont_balanced5.h"
 
-constexpr int INFO_GLYPH_HEIGHT=5,INFO_GLYPH_ADVANCE=4;
-constexpr int INFO_MASK_WIDTH=10,INFO_MASK_SHIFT=2;
+namespace infofont = infofont_balanced5;
+constexpr int INFO_GLYPH_HEIGHT = infofont::HEIGHT;
+constexpr int INFO_GLYPH_ADVANCE = infofont::ADVANCE;
+constexpr int INFO_MASK_WIDTH = 10;
+constexpr int INFO_MASK_SHIFT = infofont::ROW_MASK_SHIFT;
+constexpr int INFO_CUSTOM_SIZE = (sizeof(infofont::KEYS) - 1) * INFO_GLYPH_HEIGHT * 3;
+constexpr uint16_t INFO_DEFAULT_ROW = 0xfff;
 
-// Letter rows are masks of PHYSICAL half-columns, not a rectangular bitmap
-// subsequently sheared by the row index. The five rows alternate even/odd
-// positions, exactly like the balls. Their height/weight matches clock digits.
-inline void infoGlyphRows(char c,uint8_t style,uint16_t rows[5]){
-    for(int y=0;y<5;++y)rows[y]=0;
-    if(c>='0'&&c<='9'){
-        // Reuse the actual selected clock font, with its ORIGINAL projection.
-        // No copies, substituted zeros, slashes or newly drawn numeric shapes.
-        const int width=style==2?4:3;
-        for(int col=0;col<width;++col){
-            const uint8_t bits=style==2?FONT_4X5[c-'0'][col]:FONT_DIAG[c-'0'][col];
-            for(int y=0;y<5;++y)if(bits&(1u<<y))rows[y]|=uint16_t(1u<<(2+2*col-y+INFO_MASK_SHIFT));
-        }
-        return;
+inline char infoCustomFont[INFO_CUSTOM_SIZE + 1] = {};
+
+inline uint16_t infoDecodeRow(const char *text) {
+    uint16_t value = 0;
+    for (int i = 0; i < 3; ++i) {
+        const char c = text[i];
+        if (c >= '0' && c <= '9') value = (value << 4) | (c - '0');
+        else if (c >= 'a' && c <= 'f') value = (value << 4) | (c - 'a' + 10);
+        else return 0xffff;
     }
-    static const char keys[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ-+.:/%";
-    static const uint8_t letters[][5]={
-        {0x14,0x22,0x55,0x22,0x41}, // A: arch, full crossbar, separate feet
-        {0x15,0x22,0x15,0x22,0x15}, // B: flat left stem, unlike clock 8
-        {0x54,0x02,0x01,0x02,0x54}, // C
-        {0x15,0x22,0x41,0x22,0x15}, // D
-        {0x55,0x02,0x15,0x02,0x55}, // E
-        {0x55,0x02,0x15,0x02,0x01}, // F
-        {0x54,0x02,0x51,0x22,0x54}, // G
-        {0x41,0x22,0x55,0x22,0x41}, // H
-        {0x14,0x08,0x10,0x08,0x14}, // I: caps at BOTH ends; clock 1 unchanged
-        {0x50,0x20,0x40,0x22,0x14}, // J
-        {0x41,0x0a,0x05,0x0a,0x41}, // K
-        {0x01,0x02,0x01,0x02,0x55}, // L
-        {0x41,0x2a,0x55,0x22,0x41}, // M
-        {0x41,0x2a,0x51,0x22,0x41}, // N
-        {0x14,0x22,0x41,0x22,0x14}, // O: continuous bowl; clock 0 is NOT modified
-        {0x15,0x22,0x15,0x02,0x01}, // P
-        {0x14,0x22,0x41,0x28,0x54}, // Q
-        {0x15,0x22,0x15,0x0a,0x41}, // R
-        {0x54,0x02,0x14,0x20,0x15}, // S: extended rounded ends, unlike clock 5
-        {0x55,0x08,0x10,0x08,0x10}, // T
-        {0x41,0x22,0x41,0x22,0x55}, // U: flat base
-        {0x41,0x22,0x41,0x22,0x14}, // V: tapered base
-        {0x41,0x22,0x55,0x2a,0x14}, // W
-        {0x41,0x22,0x14,0x22,0x41}, // X
-        {0x41,0x22,0x14,0x08,0x10}, // Y
-        {0x55,0x20,0x14,0x02,0x55}, // Z
-        {0x00,0x00,0x14,0x00,0x00}, // -
-        {0x00,0x08,0x55,0x08,0x00}, // +
-        {0x00,0x00,0x00,0x00,0x10}, // .
-        {0x00,0x08,0x00,0x08,0x00}, // :
-        {0x40,0x20,0x14,0x02,0x01}, // /
-        {0x45,0x22,0x14,0x22,0x51}  // %
-    };
-    static_assert(sizeof(letters)/sizeof(letters[0])==sizeof(keys)-1,"Complete clock-style alphabet");
-    const char *found=c?strchr(keys,c):nullptr;
-    if(found)for(int y=0;y<5;++y)rows[y]=uint16_t(letters[found-keys][y])<<INFO_MASK_SHIFT;
+    return value;
+}
+
+inline bool infoCustomValid(const char *data, size_t length) {
+    if (length != INFO_CUSTOM_SIZE) return false;
+    for (int i = 0; i < INFO_CUSTOM_SIZE / 3; ++i) {
+        const uint16_t value = infoDecodeRow(data + i * 3);
+        const uint16_t allowed = (i % INFO_GLYPH_HEIGHT) % 2 ? 0x2aa : 0x155;
+        if (value != INFO_DEFAULT_ROW && (value & ~allowed)) return false;
+    }
+    return true;
+}
+
+inline void infoGlyphRows(char c, uint8_t style, uint16_t rows[INFO_GLYPH_HEIGHT]) {
+    const char *found = c && *infoCustomFont ? strchr(infofont::KEYS, c) : nullptr;
+    for (int y = 0; y < INFO_GLYPH_HEIGHT; ++y) {
+        const uint16_t custom = found
+            ? infoDecodeRow(infoCustomFont + ((found - infofont::KEYS) * INFO_GLYPH_HEIGHT + y) * 3)
+            : INFO_DEFAULT_ROW;
+        rows[y] = custom == INFO_DEFAULT_ROW ? infofont::rowMask(c, y, style) : custom;
+    }
 }
 
 inline uint64_t infoGlyph(char c,uint8_t style=2){
@@ -67,7 +49,11 @@ inline uint64_t infoGlyph(char c,uint8_t style=2){
     for(int y=0;y<5;++y)result|=uint64_t(rows[y])<<(y*INFO_MASK_WIDTH);
     return result;
 }
-inline int infoAdvance(char c){return c==' '?2:INFO_GLYPH_ADVANCE;}
+inline int infoAdvance(char c) {
+    if (c == ' ') return infofont::SPACE_ADVANCE;
+    if (c == 'O' || (c >= '0' && c <= '9')) return 4;
+    return INFO_GLYPH_ADVANCE;
+}
 inline int infoTextWidth(const char *text){int width=0;for(const char *c=text;*c;++c)width+=infoAdvance(*c);return width?width-1:0;}
 inline int infoTextStart(const char *text,int viewport,uint32_t elapsed,uint32_t duration){const int width=infoTextWidth(text);if(width<=viewport)return (viewport-width)/2;if(!duration)duration=10000;if(elapsed>duration)elapsed=duration;return viewport-int(uint64_t(elapsed)*(width+viewport)/duration);}
 inline void infoRaster(const char *text,uint8_t style,int start,uint64_t mask[5]){

@@ -125,9 +125,9 @@ int main(int argc,char **argv) {
     std::strcpy(p.info.text,"HHHHHHHHHHHH");
     for(uint32_t elapsed=0;elapsed<=10000;elapsed+=100){p.info.elapsed=elapsed;
         if(!renderOnPc(p,12,34,0,raw,shown,error))return 41;
-        const int offset=20-int(uint64_t(elapsed)*67/10000); // 12*4-1 + viewport20
+        const int offset=20-int(uint64_t(elapsed)*79/10000); // 12*5-1 + viewport20
         for(int i=0;i<geo::LED_COUNT;++i){const int row=geo::ledRow[i]-1;bool expected=false;
-            if(row>=0&&row<5)for(int c=0;c<12;++c){const int x=geo::ledX[i]-2*(offset+4*c);const uint8_t stencil[5]={0x41,0x22,0x55,0x22,0x41};if(x>=0&&x<=6&&(stencil[row]&(1u<<x)))expected=true;}
+            if(row>=0&&row<5)for(int c=0;c<12;++c){const int x=geo::ledX[i]-2*(offset+5*c);const uint8_t stencil[5]={0x11,0x22,0x15,0x22,0x11};if(x>=0&&x<=5&&(stencil[row]&(1u<<x)))expected=true;}
             if((raw.mid(i*3,3)==QByteArray::fromHex("ffffff"))!=expected)return 42;
         }
     }

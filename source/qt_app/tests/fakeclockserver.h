@@ -23,6 +23,8 @@ public:
     QByteArray receivedRgb;
     QString receivedPassword,client;
     QString receivedApPassword;int apPasswordChanges=0;bool apSaveFailed=false;
+    QString fontData;
+    bool fontSaved = true;
     QString artName,artData;int artSlot=-1,artDeletes=0;
     int saves=0,states=0,redirected=0,wifiConnects=0;
     int wifiScans=0;
@@ -57,7 +59,7 @@ public:
         QJsonObject response{{"ok",true}}; int status=200;QByteArray extra;
         if(path=="/api/v1/state") {
             ++states;
-             response=QJsonObject{{"device",wrongDevice?"router":"ballclock"},{"api_version",1},{"protocol",3},{"s",settings},{"t",QJsonObject{}},{"scan",QJsonObject{{"supported",1},{"scanning",wifiScanRunning?1:0},{"nets",wifiScans?QJsonArray{"Дом + & = 2.4","12345","Other"}:QJsonArray{}}}}};
+             response=QJsonObject{{"device",wrongDevice?"router":"ballclock"},{"api_version",1},{"protocol",3},{"custom_font",true},{"s",settings},{"t",QJsonObject{}},{"scan",QJsonObject{{"supported",1},{"scanning",wifiScanRunning?1:0},{"nets",wifiScans?QJsonArray{"Дом + & = 2.4","12345","Other"}:QJsonArray{}}}}};
              if(!feeds.isEmpty())response.insert("feeds",feeds);
             if(redirect) { status=302;extra="Location: /redirected\r\n"; }
         } else if(path=="/api/v1/feeds/search") {
@@ -78,6 +80,8 @@ public:
         } else if(path=="/api/v1/save") {
             if(failSave) { status=500; response=QJsonObject{{"ok",false},{"error","save_failed"}}; }
             else { ++saves;response.insert("saved",true); }
+        } else if(path=="/api/v1/font") {
+            fontData=form.queryItemValue("data");response.insert("saved",fontSaved);
         } else if(path=="/api/v1/art") {
             artName=form.queryItemValue("name",QUrl::FullyDecoded);artData=form.queryItemValue("data");artSlot=form.queryItemValue("slot").toInt();response.insert("saved",true);
         } else if(path=="/api/v1/art/delete") {
