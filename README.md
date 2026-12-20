@@ -1,16 +1,16 @@
 # BallClock
 
-**BallClock 3.0** поддерживает настройку по Wi-Fi, защищённое обновление прошивки и редактирование букв в Windows, Android и браузере.
+**BallClock 3.1u** поддерживает настройку по Wi-Fi, защищённое обновление прошивки и редактирование букв в Windows, Android и браузере.
 
-[Обновление прошивки 3.0u2](docs/RELEASE-3.0u2.md) добавляет автоматические попытки в режимах 11g и 11b, расшифровку ошибок Wi-Fi и надпись PASS перед паролем восстановления. В приложении версия отображается как 3.0.2.
+[Редактор цифр 3.1u](docs/RELEASE-3.1u.md) добавляет шрифт «Свой». Диагональный и прямой 4×5 остаются доступными.
 
 ## Скачать
 
 | Компонент | Готовые файлы | Исходники |
 |---|---|---|
-| **ПО для ПК · Windows x64 · 3.0** | [Портативный ZIP](https://github.com/Apdulium-beep/BallClock/releases/download/v3.0/BallClock-PC-3.0-Windows-x64.zip) · [папка приложения](qt_app/) | [Qt-контроллер](source/qt_app/) · [лаунчер](source/launcher/) |
-| **Прошивка · ESP8266 / Wemos D1 mini · 3.0u2** | [BIN 3.0u2](https://github.com/Apdulium-beep/BallClock/releases/download/v3.0.2/BallClock-ESP8266-3.0.2.bin) · [firmware.bin](firmware/firmware.bin) | [Прошивка](firmware/) |
-| **Android · актуальная версия 3.0** | [Скачать APK](https://github.com/Apdulium-beep/BallClock/releases/download/v3.0/BallClock-3.0.apk) · [APK в корне](BallClock-3.0.apk) | [Android-приложение](source/android/) |
+| **ПО для ПК · Windows x64 · 3.1u** | [Портативный ZIP](https://github.com/Apdulium-beep/BallClock/releases/download/v3.1.0/BallClock-PC-3.1u-Windows-x64.zip) · [папка приложения](qt_app/) | [Qt-контроллер](source/qt_app/) · [лаунчер](source/launcher/) |
+| **Прошивка · ESP8266 / Wemos D1 mini · 3.1u** | [BIN 3.1u](https://github.com/Apdulium-beep/BallClock/releases/download/v3.1.0/BallClock-ESP8266-3.1.0.bin) · [firmware.bin](firmware/firmware.bin) | [Прошивка](firmware/) |
+| **Android · актуальная версия 3.1u** | [Скачать APK](https://github.com/Apdulium-beep/BallClock/releases/download/v3.1.0/BallClock-3.1u.apk) · [APK в корне](BallClock-3.1u.apk) | [Android-приложение](source/android/) |
 
 [Все релизы](https://github.com/Apdulium-beep/BallClock/releases) ·
 [История APK и контрольные суммы](docs/APK-HISTORY.md) · [Сборка](docs/BUILD.md) ·
@@ -20,7 +20,7 @@
 
 [Переход с 2.0, настройка Wi-Fi, восстановление и обновление OTA](docs/RELEASE-3.0.md)
 
-Для первой установки 3.0 используйте обычный BIN по USB. Для последующих обновлений через приложение выбирайте [подписанный файл OTA](https://github.com/Apdulium-beep/BallClock/releases/download/v3.0.2/BallClock-ESP8266-OTA-3.0.2.bin).
+Для первой установки 3.1u используйте обычный BIN по USB. Для последующих обновлений через приложение выбирайте [подписанный файл OTA](https://github.com/Apdulium-beep/BallClock/releases/download/v3.1.0/BallClock-ESP8266-OTA-3.1.0.bin).
 
 ## Возможности
 
@@ -46,9 +46,9 @@
 
 ## Совместимость и ограничения
 
-Прошивка 3.0 рассчитана на ESP8266 Wemos D1 mini, 4 МБ. Подключайте часы к доверенной сети 2,4 ГГц. Локальный HTTP API доступен участникам сети. Не открывайте порт часов в интернет.
+Прошивка 3.1u рассчитана на ESP8266 Wemos D1 mini, 4 МБ. Подключайте часы к доверенной сети 2,4 ГГц. Локальный HTTP API доступен участникам сети. Не открывайте порт часов в интернет.
 
-Версия 3.0 проверена программно. Проверка на реальных часах и телефоне ещё предстоит.
+Версия 3.1u проверена программно. Проверка на реальных часах и телефоне ещё предстоит.
 
 ## Структура
 
@@ -58,7 +58,7 @@ source/qt_app/         исходники приложения Windows и общ
 source/launcher/       исходники Windows-лаунчера
 qt_app/                готовое приложение Windows с DLL и плагинами
 source/android/        Android и общая HTML-панель управления
-BallClock-3.0.apk      актуальный Android APK
+BallClock-3.1u.apk      актуальный Android APK
 api/                   HTTP API и OpenAPI
 licenses/              лицензии и уведомления сторонних компонентов
 docs/                  сборка и история APK
