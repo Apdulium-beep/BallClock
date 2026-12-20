@@ -8,6 +8,7 @@ extern "C" __declspec(dllexport) void clock_render(const ClockParameters *parame
     const auto &p = *parameters;
     static const bool geometryOk = geo::init();
     (void)geometryOk;
+    memcpy(S.digitFont,p.digitFont[0]?p.digitFont:DIGIT_CLASSIC,51);
     S.font=p.font; S.color=p.color; S.lead=p.lead; S.blink=p.blink;
     S.bmode=p.bmode; S.pal=p.pal; S.bbright=p.bbright; S.speed=p.speed; S.scale=p.scale; S.angle=p.angle;
     S.ncolor=p.ncolor;

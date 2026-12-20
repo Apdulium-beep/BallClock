@@ -46,6 +46,7 @@ private:
     void editGradient(bool existing);
     void editDrawing();
     void editFont();
+    void editDigits();
     void setupWireless();
     void editFirmware();
     bool m_autoConnect = true;

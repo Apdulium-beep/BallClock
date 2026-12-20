@@ -61,6 +61,20 @@ public:
         if(drawing.canvas->pixels[1].effect!=1||drawing.canvas->pixels[0].effect!=0||!artDataValid(drawing.encoded().constData()))return 11;
         drawing.tool->setCurrentIndex(1);drawing.effect->setCurrentIndex(3);drawing.phase->setValue(64);drawing.canvas->clicked(127);
         if(drawing.canvas->pixels[127].effect!=3||drawing.canvas->pixels[127].phase!=64)return 12;
+        bool edited=false;
+        QTimer::singleShot(0,[&]{
+            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog)return;
+            dialog->grab().save(QCoreApplication::applicationDirPath()+"/digits.png");
+            for(auto *dot:dialog->findChildren<QToolButton*>())
+                if(dot->accessibleName()=="Ряд 1, шарик 1"){dot->click();edited=true;break;}
+            for(auto *b:dialog->findChildren<QPushButton*>())
+                if(b->text()=="Применить свой шрифт"){b->click();return;}
+            dialog->reject();
+        });
+        window.editDigits();
+        if(!edited||window.m_dirty.value("digitFont").size()!=50||window.m_desired.value("font").toInt()!=3)return 101;
+        window.m_dirty.clear();
         bool changedDot = false;
         QTimer::singleShot(0, [&] {
             auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());

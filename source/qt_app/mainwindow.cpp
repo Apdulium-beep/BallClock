@@ -38,6 +38,7 @@
 #include <QGridLayout>
 #include "geometry.h"
 #include "infotext.h"
+#include "digitfont.h"
 #include "gradient.h"
 #include "arteditor.h"
 #include "timezones.h"
@@ -110,7 +111,7 @@ struct Field { const char *key; const char *label; char type; int lo = 0; int hi
 }
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_usb(new UsbClock(this)),m_wifi(new WifiClock(this)),m_clock(m_usb) {
-    applyBallClockTheme();setWindowTitle("BallClock 3.0 — управление часами");resize(1120,860);setMinimumSize(680,600);
+    applyBallClockTheme();setWindowTitle("BallClock 3.1u — управление часами");resize(1120,860);setMinimumSize(680,600);
     auto *body=new QWidget;body->setObjectName("appBody");setCentralWidget(body);
     auto *layout=new QVBoxLayout(body);layout->setContentsMargins(22,18,22,16);layout->setSpacing(14);
     auto *header=new QHBoxLayout;auto *brandLayout=new QVBoxLayout;brandLayout->setSpacing(2);
@@ -348,7 +349,7 @@ void MainWindow::buildSettings(QVBoxLayout *layout) {
         auto *title=new QLabel(titles[i]);title->setProperty("role","pageTitle");pageLayout->addWidget(title);auto *hint=new QLabel(hints[i]);hint->setWordWrap(true);hint->setProperty("role","hint");pageLayout->addWidget(hint);m_tabs->addTab(scroll,tabs[i]);
     }
     const QList<QPair<QString, QList<Field>>> groups = {
-        {"Часы", {{"font","Шрифт",'e',0,2,{"Нет","Диагональный","Прямой 4×5"}},
+        {"Часы", {{"font","Шрифт",'e',0,3,{"Нет","Диагональный","Прямой 4×5","Свой"}},
                     {"color","Цвет",'c'}, {"blink","Мигание двоеточия",'b'}, {"lead","Ведущий ноль",'b'}}},
         {"Фон", {{"bmode","Режим",'e',0,4,{"Без фона","Градиент","Перлин","Однотонный","Рисование"}},
                  {"bcolor","Цвет фона",'c'},
@@ -427,6 +428,10 @@ void MainWindow::buildSettings(QVBoxLayout *layout) {
             connect(edit,&QPushButton::clicked,this,[this]{editGradient(true);});
         }
         if (group.first == "Часы") {
+            auto *digits = new QPushButton("Редактор цифр");
+            digits->setObjectName("editDigits");
+            form->addRow(digits);
+            connect(digits,&QPushButton::clicked,this,&MainWindow::editDigits);
             auto *fontEditor = new QPushButton("Редактор букв");
             fontEditor->setObjectName("editInfoFont");
             form->addRow(fontEditor);
@@ -630,6 +635,104 @@ void MainWindow::editFirmware() {
         });
     });
     dialog.exec();
+}
+
+void MainWindow::editDigits() {
+    QScopedValueRollback<bool> editing(m_artEditing,true);
+    QDialog d(this);
+    d.setWindowTitle("Свой шрифт · цифры");
+    d.resize(530,600);
+    auto *box=new QVBoxLayout(&d);
+    auto *bar=new QHBoxLayout;
+    box->addLayout(bar);
+    auto *pick=new QComboBox;
+    for(int i=0;i<10;++i) pick->addItem(QString::number(i));
+    bar->addWidget(new QLabel("Цифра"));
+    bar->addWidget(pick,1);
+    auto *base=new QComboBox;
+    base->addItems({"Прямой 4×5","Диагональный"});
+    bar->addWidget(base,2);
+    auto *copy=new QPushButton("Взять за основу");
+    bar->addWidget(copy);
+    auto *board=new QWidget;
+    board->setFixedSize(270,236);
+    board->setStyleSheet("background:#0b1018;border-radius:14px;");
+    board->setAttribute(Qt::WA_StyledBackground);
+    box->addWidget(board,0,Qt::AlignCenter);
+    auto *preview=new LedMatrixWidget;
+    box->addWidget(preview,1);
+    auto *note=new QLabel("Нажимайте на шарики. Шаблон заменяет только выбранную цифру.");
+    note->setWordWrap(true);
+    box->addWidget(note);
+    auto *buttons=new QHBoxLayout;
+    box->addLayout(buttons);
+    auto *clear=new QPushButton("Очистить цифру");
+    auto *applyFont=new QPushButton("Применить свой шрифт");
+    applyFont->setProperty("primary",true);
+    buttons->addWidget(clear);
+    buttons->addWidget(applyFont,1);
+    QByteArray data=m_desired.value("digitFont").toString().toLatin1();
+    if(data.size()!=50) data=DIGIT_CLASSIC;
+    QToolButton *tiles[5][4]={};
+    auto refresh=[&] {
+        int n=pick->currentIndex();
+        for(int y=0;y<5;++y) for(int x=0;x<4;++x)
+            tiles[y][x]->setChecked(digitBits(data[n*5+y])&(1<<x));
+        QByteArray rgb(geo::LED_COUNT*3,0);
+        const int nums[]={1,n,4,5}, starts[]={1,5,11,15};
+        for(int i=0;i<geo::LED_COUNT;++i){
+            int y=geo::ledRow[i]-1;
+            if(y<0||y>=5) continue;
+            int g=(geo::ledX[i]+y-2)/2;
+            bool on=(y==1&&g==9)||(y==3&&g==10);
+            for(int j=0;j<4;++j){
+                int bits=digitBits(data[nums[j]*5+y]);
+                int col=g-starts[j]-(j==0&&y==4&&(bits&1))+(j==3&&y==0&&(bits&8));
+                if(col>=0&&col<4&&(bits&(1<<col))) on=true;
+            }
+            const int color=on?0xe9fff7:0x233044;
+            for(int c=0;c<3;++c) rgb[i*3+c]=char(color>>(16-8*c));
+        }
+        preview->setFrame(rgb);
+    };
+    for(int y=0;y<5;++y) for(int x=0;x<4;++x){
+        auto *b=tiles[y][x]=new QToolButton(board);
+        b->setGeometry(90+42*x-21*y,22+36*y,38,38);
+        b->setAccessibleName(QString("Ряд %1, шарик %2").arg(y+1).arg(x+1));
+        b->setStyleSheet("QToolButton{padding:0;border:1px solid #40546b;border-radius:19px;background:#233044;}QToolButton:checked{background:#e9fff7;}QToolButton:hover{border:2px solid #91e0c2;}");
+        b->setCheckable(true);
+        connect(b,&QToolButton::clicked,&d,[&,x,y]{
+            int i=pick->currentIndex()*5+y;
+            data[i]="0123456789abcdef"[digitBits(data[i])^(1<<x)];
+            refresh();
+        });
+    }
+    const auto saved=profileStore().value("digitFontCopy").toByteArray();
+    if(saved.size()==50 && saved!=data){
+        auto *load=new QPushButton("Загрузить копию с ПК");
+        buttons->insertWidget(0,load);
+        connect(load,&QPushButton::clicked,&d,[&,saved]{data=saved;refresh();});
+    }
+    connect(pick,&QComboBox::currentIndexChanged,&d,refresh);
+    connect(copy,&QPushButton::clicked,&d,[&]{
+        int pos=pick->currentIndex()*5;
+        data.replace(pos,5,(base->currentIndex()?DIGIT_DIAG:DIGIT_CLASSIC)+pos,5);
+        refresh();
+    });
+    connect(clear,&QPushButton::clicked,&d,[&]{data.replace(pick->currentIndex()*5,5,"00000");refresh();});
+    connect(applyFont,&QPushButton::clicked,&d,[&]{
+        if(m_clock->isReady()&&!m_state.contains("digitFont")){
+            note->setText("Для своего шрифта нужна прошивка 3.1u.");return;
+        }
+        profileStore().setValue("digitFontCopy",data);
+        changed("digitFont",QString::fromLatin1(data));
+        auto *combo=qobject_cast<QComboBox*>(m_fields.value("font"));
+        combo->setCurrentIndex(3);
+        changed("font","3");
+        d.accept();
+    });
+    refresh();
+    d.exec();
 }
 
 void MainWindow::editFont() {
@@ -857,6 +960,8 @@ void MainWindow::adoptState(const QJsonObject &state) {
         m_art=state.value("art").toObject();const QByteArray art=m_art.value("data").toString().toLatin1();
         if(artDataValid(art.constData())){const int slot=m_state.value("drawSlot").toInt();if(m_artScenes.value(slot)!=art){m_artScenes[slot]=art;profileStore().setValue("artScene"+QString::number(slot),art);}}
         QJsonObject artNames{{"names",m_art.value("names")}};const auto namesBytes=QJsonDocument(artNames).toJson(QJsonDocument::Compact);if(profileStore().value("artNames").toByteArray()!=namesBytes)profileStore().setValue("artNames",namesBytes);
+        if(m_state.contains("digitFont") && !m_dirty.contains("digitFont"))
+            m_desired.insert("digitFont",m_state.value("digitFont"));
         // The library belongs to the clock, never replay stale profile copies.
         for(int i=0;i<GRADIENT_SLOTS;++i){const QString key="grad"+QString::number(i);if(m_state.contains(key)&&!m_dirty.contains(key))m_desired.insert(key,m_state.value(key));}
         if(!m_haveLocalProfile) { m_desired=m_state; m_haveLocalProfile=true; persistProfile(); }
@@ -943,6 +1048,8 @@ void MainWindow::renderPreview() {
     auto v=[this](const char *key,int fallback=0) { return m_desired.value(key).toInt(fallback); };
     ClockParameters p;
     p.drawDigits=v("drawDigits");const QByteArray art=m_artScenes.value(v("drawSlot"));if(artDataValid(art.constData()))artDecode(art.constData(),p.art);
+    const QByteArray digits=m_desired.value("digitFont").toString().toLatin1();
+    if(digits.size()==50) memcpy(p.digitFont,digits.constData(),50);
     p.font=v("font",1); p.color=m_desired.value("color").toString("ffffff").toUInt(nullptr,16);
     p.lead=v("lead"); p.blink=v("blink",1); p.bmode=v("bmode",1); p.pal=v("pal");
     p.bbright=v("bbright",200); p.speed=v("speed",50); p.scale=v("scale",50); p.angle=v("angle");

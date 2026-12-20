@@ -11,6 +11,18 @@ int main(int argc,char **argv) {
     p.font=0; p.bmode=0;
     if(!renderOnPc(p,12,34,123456,raw,shown,error)) { std::fprintf(stderr,"%s\n",error.toUtf8().constData()); return 1; }
     if(raw!=QByteArray(384,0) || shown!=raw) return 2;
+    p.font=2;
+    if(!renderOnPc(p,12,34,0,raw,shown,error))return 101;
+    auto classic=raw;
+    p.font=3;
+    if(!renderOnPc(p,12,34,0,raw,shown,error)||raw!=classic)return 102;
+    memset(p.digitFont,'0',50);
+    if(!renderOnPc(p,12,34,0,raw,shown,error)||raw==classic)return 103;
+    p.digitFont[10]='f';
+    auto blank=raw;
+    if(!renderOnPc(p,12,34,0,raw,shown,error)||raw==blank)return 104;
+    p.font=2;
+    if(!renderOnPc(p,12,34,0,raw,shown,error)||raw!=classic)return 105;
     p.font=1; p.bmode=1;
     if(!renderOnPc(p,12,34,123456,raw,shown,error)) return 3;
     const QByteArray first=raw;
