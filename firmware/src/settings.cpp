@@ -26,7 +26,8 @@ struct Field {
 
 const Field FIELDS[] = {
   // Часы
-  {"font",    K_U8,    &S.font,    0, 2,    0, false},
+  {"font",    K_U8,    &S.font,    0, 3,    0, false},
+  {"digitFont", K_STR, S.digitFont, 0, 0, sizeof(S.digitFont), false},
   {"color",   K_COLOR, &S.color,   0, 0,    0, false},
   {"lead",    K_BOOL,  &S.lead,    0, 0,    0, false},
   {"blink",   K_BOOL,  &S.blink,   0, 0,    0, false},
@@ -65,7 +66,6 @@ const Field FIELDS[] = {
   // WiFi
   {"apOnly",  K_BOOL,  &S.apOnly,  0, 0,    0, false},
   {"showIp",  K_BOOL,  &S.showIp,  0, 0,    0, false},
-  {"wifiCompat", K_BOOL, &S.wifiCompat, 0, 0, 0, false},
   {"ssid",    K_STR,   S.ssid,     0, 0, sizeof(S.ssid), false},
   {"pass",    K_STR,   S.pass,     0, 0, sizeof(S.pass), true},
   {"ssid2",   K_STR,   S.ssid2,    0, 0, sizeof(S.ssid2), false},
@@ -130,7 +130,7 @@ bool settingsSet(const String& k, const String& v) {
   if (k == "ver") { fileVer = v.toInt(); return true; }
   for (const Field& f : FIELDS) {
     if (k == f.key) {
-      if(k=="apPass"&&!settingsValidate(k,v))return false;
+      if((k=="apPass"||k=="digitFont")&&!settingsValidate(k,v))return false;
       if(f.kind==K_GRAD && (v.length()!=strlen(v.c_str()) || !gradientValid(v.c_str())))return false;
       if((f.kind==K_RULES||f.kind==K_LOCATION||f.kind==K_CURRENCY||f.kind==K_COIN||(k=="gmt"&&!readingSettings))&&!settingsValidate(k,v))return false;
       store(f, v); dirty = true; dirtyAt = millis(); return true;
@@ -142,6 +142,11 @@ bool settingsSet(const String& k, const String& v) {
 bool settingsValidate(const String& k,const String& v) {
   for(const Field& f:FIELDS) {
     if(k!=f.key) continue;
+    if(k=="digitFont"){
+      if(v.length()!=50)return false;
+      for(size_t i=0;i<50;++i)if(!(v[i]>='0'&&v[i]<='9')&&!(v[i]>='a'&&v[i]<='f'))return false;
+      return true;
+    }
     if(k=="apPass"){
       if(v.length()!=strlen(v.c_str())||(v.length()&& (v.length()<8||v.length()>63)))return false;
       for(size_t i=0;i<v.length();++i)if(uint8_t(v[i])<32||uint8_t(v[i])>126)return false;

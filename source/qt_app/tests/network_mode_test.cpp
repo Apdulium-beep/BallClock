@@ -80,6 +80,8 @@ int main() {
   netTick();
   if(!netVerified() || !netApMode())return 41;
   hostMillis+=12001;netTick();
+  if(!netApMode())return 45; // 3.0u waits for 15 seconds of stable association.
+  hostMillis+=3000;netTick();
   if(netApMode() || WiFi.currentMode!=WIFI_STA)return 42;
   WiFi.connectionStatus=0;netTick();
   hostMillis+=59000;netTick();

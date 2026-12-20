@@ -3,10 +3,12 @@
 #include "gradient.h"
 #include "feedcodec.h"
 
-enum FontStyle : uint8_t { FS_NONE = 0, FS_DIAG = 1, FS_4X5 = 2 };   // шрифт часов
+enum FontStyle : uint8_t { FS_NONE = 0, FS_DIAG = 1, FS_4X5 = 2, FS_CUSTOM = 3 };   // шрифт часов
 enum BgMode    : uint8_t { BG_NONE = 0, BG_GRADIENT = 1, BG_NOISE = 2, BG_SOLID = 3, BG_DRAW = 4 };
 
+#include "digitfont.h"
 struct Settings {
+  char digitFont[51] = "350ac224483462c3468c156883168c316ac34444356ac3568c";
   // Часы
   uint8_t  font   = FS_DIAG;    // FontStyle
   uint32_t color  = 0xFFFFFF;
@@ -38,7 +40,6 @@ struct Settings {
   // WiFi
   bool     apOnly = true;       // прямое управление через точку BallClock
   bool     showIp = true;
-  bool     wifiCompat = true;
   char     ssid[33] = "";
   char     pass[65] = "";
   char     ssid2[33] = "";

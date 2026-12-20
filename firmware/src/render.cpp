@@ -69,6 +69,17 @@ inline uint8_t glyphWidth(uint8_t style) { return style == FS_4X5 ? 4 : 3; }
 
 // Рисует одну цифру в маску, начиная со столбца col0
 void stampGlyph(uint32_t* mask, uint8_t style, uint8_t digit, uint8_t col0) {
+  if(style==FS_CUSTOM) {
+    for(unsigned y=0;y<5;++y){
+      const unsigned bits=digitBits(S.digitFont[5*digit+y]);
+      // Move only overflowing outer rows inside the tapered ends of the board.
+      int start=col0;
+      if(col0==1 && y==4 && (bits&1)) ++start;
+      if(col0==15 && y==0 && (bits&8)) --start;
+      mask[TEXT_TOP_ROW+y] |= bits<<start;
+    }
+    return;
+  }
   for (uint8_t c = 0; c < glyphWidth(style); c++) {
     for (uint8_t y = 0; y < GLYPH_ROWS; y++) {
       const uint8_t bits = (style == FS_4X5) ? FONT_4X5[digit][c] : FONT_DIAG[digit][c];
@@ -95,7 +106,7 @@ inline uint32_t maskKey(uint8_t h, uint8_t m, uint8_t style, bool lead, bool tim
 }
 
 bool isColon(uint8_t style, uint8_t r, uint8_t g) {
-  if (style == FS_4X5) return (r == 2 && g == COLON_COL) || (r == 4 && g == COLON_COL_LOW_4X5);
+  if (style == FS_4X5 || style == FS_CUSTOM) return (r == 2 && g == COLON_COL) || (r == 4 && g == COLON_COL_LOW_4X5);
   return g == COLON_COL && (r == 2 || r == 4);
 }
 
@@ -150,7 +161,7 @@ void drawFrame(CRGB* leds, uint8_t h, uint8_t m, uint32_t ms, bool timeOk, bool 
   }
   const uint8_t style = S.bmode==BG_DRAW && !S.drawDigits ? FS_NONE : S.font;
   const uint32_t key = maskKey(h, m, style, S.lead, timeOk);
-  if (key != lastKey) { buildMask(h, m, style, S.lead, timeOk); lastKey = key; }
+  if (style==FS_CUSTOM || key != lastKey) { buildMask(h, m, style, S.lead, timeOk); lastKey = key; }
 
   const bool useBg = !nightActive && S.bmode != BG_NONE;
   const CRGBPalette16& pal = currentPalette();
@@ -185,16 +196,6 @@ void drawFrame(CRGB* leds, uint8_t h, uint8_t m, uint32_t ms, bool timeOk, bool 
     if (txt) c = fg;
     else if (colon) c = blend(c, fg, fade);          // двоеточие плавно проявляется из фона
     leds[i] = c;
-  }
-}
-
-void drawPasswordLabel(CRGB* leds) {
-  uint64_t mask[INFO_GLYPH_HEIGHT];
-  infoRaster("PASS", 2, (geo::W-infoTextWidth("PASS"))/2, mask);
-  for(int i=0;i<geo::LED_COUNT;++i) {
-    const int row=geo::ledRow[i]-1;
-    const bool lit=row>=0 && row<INFO_GLYPH_HEIGHT && (mask[row] & (uint64_t(1)<<geo::ledX[i]));
-    leds[i]=lit?CRGB::White:CRGB::Black;
   }
 }
 

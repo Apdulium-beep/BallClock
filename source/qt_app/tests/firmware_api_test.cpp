@@ -7,6 +7,11 @@
 std::map<std::string,std::string> FS_;
 LittleFSClass LittleFS;
 int main() {
+    if(!settingsSet("font","3")||!settingsSet("digitFont",DIGIT_DIAG)||!settingsSaveNow())return 101;
+    S=Settings();settingsBegin();
+    if(S.font!=FS_CUSTOM||strcmp(S.digitFont,DIGIT_DIAG))return 102;
+    if(settingsSet("digitFont","invalid")||strcmp(S.digitFont,DIGIT_DIAG))return 103;
+    S=Settings();
     const String before=settingsToJson();
     settingsSet("bright","123");
     if(settingsAreSaved() || !settingsSaveNow() || !settingsAreSaved()) return 10;
@@ -16,7 +21,7 @@ int main() {
     // A disconnected client is not needed for firmware's deferred flash save.
     S=Settings();
     const char *valid[][2]={{"font","2"},{"angle","-180"},{"gmt","840"},{"autoB","1"},{"color","12AbEf"},{"pass","a+b & = pass"},{"ssid","Home 2.4"}};
-    const char *invalid[][2]={{"font","3"},{"angle","181"},{"bright","-1"},{"bright","1junk"},{"autoB","2"},{"color","GG0000"},{"color","12345"},{"ssid","bad\nssid"},{"ver","2"},{"unknown","1"}};
+    const char *invalid[][2]={{"font","4"},{"digitFont","broken"},{"angle","181"},{"bright","-1"},{"bright","1junk"},{"autoB","2"},{"color","GG0000"},{"color","12345"},{"ssid","bad\nssid"},{"ver","2"},{"unknown","1"}};
     for(const auto &f:valid) if(!settingsValidate(f[0],f[1])) return 1;
     for(const auto &f:invalid) if(settingsValidate(f[0],f[1])) return 2;
     if(settingsToJson()!=before) return 3;

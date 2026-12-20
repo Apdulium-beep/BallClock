@@ -26,24 +26,11 @@ static uint32_t connectedAt;
 static constexpr uint32_t STABLE_MS = 15000u;
 bool netOnBackup() { return backup && !S.apOnly; }
 
-static uint8_t step, triedProfiles, reasonProfile, reasonPhy;
-static uint32_t attempts, reasonAt;
-static bool phyFailed;
-static const WiFiPhyMode_t modes[] = {WIFI_PHY_MODE_11N, WIFI_PHY_MODE_11G, WIFI_PHY_MODE_11B};
-
-static void tryRadio(uint8_t index) {
-  step = index;
-  ++attempts;
-  const auto wanted = modes[index];
-  phyFailed = WiFi.getPhyMode()!=wanted && !WiFi.setPhyMode(wanted);
-  WiFi.begin(backup ? S.ssid2 : S.ssid, backup ? S.pass2 : S.pass);
-}
-
 static void joinProfile(bool second) {
   backup = second && S.ssid2[0] && strcmp(S.ssid, S.ssid2);
   lastRetry = millis();
   // Direct association also works when the SSID is absent from the UI scan.
-  tryRadio(0);
+  WiFi.begin(backup ? S.ssid2 : S.ssid, backup ? S.pass2 : S.pass);
 }
 static char recoveryKey[9] = {};
 
@@ -65,14 +52,6 @@ static uint32_t apCheckAt = 0;
 static uint32_t apStarts = 0;
 static WiFiEventHandler disconnectHandler;
 static int disconnectReason=0;
-String netDiagnostics() {
-  return String(",\"wifiPhy\":") + String(int(WiFi.getPhyMode()))
-    + ",\"wifiPhyFailed\":" + String(phyFailed?1:0)
-    + ",\"wifiAttempts\":" + String(attempts)
-    + ",\"reasonProfile\":" + String(int(reasonProfile))
-    + ",\"reasonPhy\":" + String(int(reasonPhy))
-    + ",\"reasonAge\":" + String((millis()-reasonAt)/1000u);
-}
 static char appliedApPassword[64]={};
 static bool apPasswordPending=false;
 static uint32_t apPasswordAt=0;
@@ -165,13 +144,7 @@ static void startAP(bool force=false) {
 }
 
 void netBegin() {
-  disconnectHandler=WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected &event){
-    disconnectReason=event.reason;
-    reasonProfile=backup?2:1;
-    reasonPhy=WiFi.getPhyMode();
-    reasonAt=millis();
-  });
-  triedProfiles=attempts=0;
+  disconnectHandler=WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected &event){disconnectReason=event.reason;});
   WiFi.persistent(false);
   WiFi.setSleepMode(WIFI_NONE_SLEEP);        // без энергосбережения: стабильнее отдаёт страницы
   WiFi.hostname(HOSTNAME);
@@ -202,9 +175,7 @@ void netConnect(const char* ssid, const char* pass) {
   ap=apConfigured(); if(!ap)startAP();
   wasConn=false;
   backup=false;
-  triedProfiles=attempts=0;
-  if(initialJoin) joinProfile(false);
-  else if(WiFi.getPhyMode()!=WIFI_PHY_MODE_11N) WiFi.setPhyMode(WIFI_PHY_MODE_11N);
+  if(!S.apOnly && ssid[0])WiFi.begin(ssid,pass);
 }
 
 void netTick() {
@@ -222,25 +193,12 @@ void netTick() {
   if (c && !wasConn) connectedAt = now;
   if (!c && wasConn) {
     // A brief DHCP lease must not keep restarting the failover timer.
-    if (now - connectedAt >= STABLE_MS) {
-      lostAt = lastRetry = now;
-      triedProfiles=0;
-    }
+    if (now - connectedAt >= STABLE_MS) lostAt = lastRetry = now;
     verified = false;
     MDNS.end();
   }
-  if (router && !c && !scanning) {
-    const uint32_t elapsed=now-lastRetry;
-    const uint8_t profileBit=backup?2:1;
-    if (elapsed>=30000u) {
-      triedProfiles |= profileBit;
-      joinProfile(!backup);
-    } else if (S.wifiCompat && !(triedProfiles & profileBit)) {
-      // Bound radio changes to one sweep per profile during an outage.
-      // The setup AP shares the radio. Keep it stable during recovery.
-      const uint8_t next=elapsed/10000u;
-      if (next>step) tryRadio(next);
-    }
+  if (router && !c && !scanning && now - lastRetry >= 30000u) {
+    joinProfile(!backup);
   }
   if (router && !c && !initialJoin && now - lostAt >= 60000u) recovered = true;
   if (c && !verified && !scanning && (!wasConn || now - lastProbe >= 15000u)) {
