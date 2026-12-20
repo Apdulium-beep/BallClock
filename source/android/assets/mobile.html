@@ -49,12 +49,26 @@ input:focus,select:focus{border-color:var(--ac)}select{max-width:62%}
 #dots button{grid-column:span 2;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;background:#344b63}
 #dots button[aria-pressed=true]{background:#98efd6}
 #wireless progress{width:100%}
+#digitPad{position:relative;width:min(100%,286px);aspect-ratio:6.5/5.2;background:#0b1018;border-radius:16px;margin:14px auto}
+#digitPad button{position:absolute;width:14%;aspect-ratio:1;min-height:0;height:auto;padding:0;border-radius:50%;border:1px solid #40546b;background:#233044;transform:translate(-50%,-50%)}
+#digitPad button[aria-pressed=true]{background:#e9fff7}
+#digitPreview{display:block;width:100%;background:#0b1018;border-radius:12px;margin:12px auto}
+#digitPicker{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:12px 0}
+#digitPicker button[aria-pressed=true]{background:#91e0c2;color:#103024}
+.digitTools{display:flex;gap:6px;flex-wrap:wrap}.digitTools button{flex:1;padding:8px;font-size:13px}
 </style></head><body><main>
 <nav class="tabs" id="tabs" aria-label="Разделы настроек"></nav>
 <div class="intro"><h1 id="sectionTitle">Внешний вид</h1><p id="sectionHint">Шрифты, палитры и движение</p></div>
 <div id="joinStatus" role="status"></div>
 <div id="app"></div>
 <div id="wireless">
+<details id="digits" hidden><summary>Редактор цифр · Свой</summary>
+<div id="digitPicker"></div>
+<div id="digitPad"></div>
+<div class="digitTools"><button id="copyDiag">Диагональ</button><button id="copyClassic">Классика</button><button id="eraseDigit">Очистить</button></div>
+<p>Шаблон меняет только выбранную цифру. На табло она вторая слева.</p>
+<canvas id="digitPreview" width="800" height="270" aria-label="Предпросмотр на 128 шариках"></canvas>
+<button class="action" id="saveDigits">Применить свой шрифт</button><p id="digitResult" role="status"></p></details>
 <details id="letters" hidden><summary>Редактор букв</summary>
 <p>Выберите букву и нажимайте на точки. O повторяет цифру 0.</p>
 <select aria-label="Символ" id="glyph"></select><div id="dots"></div>
@@ -69,7 +83,7 @@ input:focus,select:focus{border-color:var(--ac)}select{max-width:62%}
 </div>
 <div class="save-card"><p id="saveStatus" role="status">Подключаемся к часам…</p><button class="action" id="saveSettings" type="button">Сохранить настройки</button><small>После отключения телефона часы продолжат работу. Питание должно оставаться включённым.</small></div>
 </main><datalist id="nets"></datalist><script>
-const OPT={font:['Без цифр','Диагональ','Классика'],bmode:['Без фона','Градиент','Перлин','Однотонный','Рисование'],pal:['Закат','Океан','Лес','Неон','Радуга','Вечеринка','Лава','Тепло','Облака']};
+const OPT={font:['Без цифр','Диагональ','Классика','Свой'],bmode:['Без фона','Градиент','Перлин','Однотонный','Рисование'],pal:['Закат','Океан','Лес','Неон','Радуга','Вечеринка','Лава','Тепло','Облака']};
 const SWATCH=['#ff6248,#8028a0,#152544','#063c6d,#169bca,#c6efff','#123e2f,#389641,#a0c757','#571ec2,#fc3c9a,#58e7d1','#ff655c,#f1d35b,#4faad1','#9e38c2,#fa496c,#f5be4f','#180c17,#e44921,#ffd15c','#9b261b,#f89036,#ffe7ac','#344e8d,#99b8dd,#eff7ff'];
 const GROUPS=[{name:'Циферблат',title:'Внешний вид',hint:'Шрифты, палитры и движение',groups:['Часы','Фон']},{name:'Свет',title:'Свет и яркость',hint:'Комфортное свечение днём и ночью',groups:['Яркость','Ночной режим']},{name:'Время',title:'Всегда вовремя',hint:'Время идёт в часах, а не в телефоне',groups:['Время']},{name:'Рисование',title:'Рисование',hint:'Холст и инструменты',groups:['Рисование']},{name:'Сеть',title:'Подключение',hint:'Прямая связь без интернета и аккаунта',groups:['WiFi']}];
 const W={ssid:'',pass:'',ssid2:'',pass2:''},client='android-'+Math.random().toString(36).slice(2);
@@ -94,13 +108,6 @@ async function flush(){if(flushing){await flushing;return Object.keys(pend).leng
 async function saveAll(){try{clearTimeout(timer);await flush();const r=revision,j=await post('/api/save');if(!j.saved)throw Error('save_failed');if(r===revision){T.saved=1;info();return true}else $('#saveStatus').textContent='Есть новые изменения — сохраните ещё раз.'}catch(e){showError()}return false}
 async function syncTime(){adopt(await post('/api/settime',{epoch:Math.floor(Date.now()/1000),tz:Number.isFinite(S.gmt)?S.gmt:-new Date().getTimezoneOffset()}));layout();info()}
 let installedVersion='', handoff='', releaseFile=null;
-function phyName(n){return ['—','11b','11g','11n'][n]||'—'}
-function disconnectText(t){
- if(!t.wifiReason)return '—';
- const reasons={1:'Причина не указана',2:'Истекло время аутентификации',3:'Выход из сети',4:'Истекло время ассоциации',5:'Точка перегружена',6:'Нет аутентификации',7:'Нет ассоциации',8:'Отключение станции',9:'Требуется аутентификация',11:'Неподдерживаемые каналы',13:'Неверные параметры сети',14:'Ошибка целостности MIC',15:'Тайм-аут обмена ключами',16:'Тайм-аут группового ключа',17:'Несовпадение параметров защиты',18:'Недопустимый групповой шифр',19:'Недопустимый парный шифр',20:'Несовместимый способ входа',21:'Версия RSN не поддерживается',22:'Ошибка параметров RSN',23:'Ошибка 802.1X',24:'Шифр отклонён',200:'Потерян сигнал точки',201:'Точка не найдена',202:'Ошибка аутентификации',203:'Ошибка ассоциации',204:'Тайм-аут обмена ключами'};
- const detail=t.reasonProfile?' · '+(t.reasonProfile===2?'резерв':'основная')+' · '+phyName(t.reasonPhy)+' · '+t.reasonAge+' с назад':'';
- return (reasons[t.wifiReason]||'Разрыв связи')+' ('+t.wifiReason+')'+detail;
-}
 async function applyNetwork(){
  if(!W.ssid)throw Error('Выберите сеть');
  await flush();
@@ -157,6 +164,64 @@ async function watchJoin(){
 }
 const symbols='ABCDEFGHIJKLMNPQRSTUVWXYZ-+.:/%';
 let fontData='';
+let digitDraft='',digitIndex=0;
+const digitTemplates=['35556464443471634656556447124731356344443575635646','350ac224483462c3468c156883168c316ac34444356ac3568c'];
+function refreshDigits(){
+ const result=$('#digitResult');
+ result.textContent=digitDraft===S.digitFont?'':'Есть несохранённые изменения';
+ const grid=$('#digitPad'),picker=$('#digitPicker');
+ grid.replaceChildren();picker.replaceChildren();
+ for(let n=0;n<10;n++){
+  const key=document.createElement('button');
+  key.textContent=n;key.setAttribute('aria-pressed',String(n===digitIndex));
+  key.onclick=()=>{digitIndex=n;refreshDigits()};picker.append(key);
+ }
+ for(let y=0;y<5;y++)for(let c=0;c<4;c++){
+  const i=5*digitIndex+y,bit=1<<c,row=parseInt(digitDraft[i],16);
+  const ball=document.createElement('button');
+  ball.style.left=(100*(2.75+c-y*.5)/6.5)+'%';
+  ball.style.top=(100*(.868+y*Math.sqrt(3)/2)/5.2)+'%';
+  ball.setAttribute('aria-label','Ряд '+(y+1)+', шарик '+(c+1));
+  ball.setAttribute('aria-pressed',String(!!(row&bit)));
+  ball.onclick=()=>{digitDraft=digitDraft.slice(0,i)+(row^bit).toString(16)+digitDraft.slice(i+1);refreshDigits()};
+  grid.append(ball);
+ }
+ const ctx=$('#digitPreview').getContext('2d');
+ ctx.clearRect(0,0,800,270);
+ const nums=[1,digitIndex,4,5],starts=[1,5,11,15];
+ for(let r=0;r<7;r++)for(let x=Math.abs(3-r);x<=38-Math.abs(3-r);x+=2){
+  const y=r-1,g=(x+r-3)/2;
+  let lit=(r===2&&g===9)||(r===4&&g===10);
+  if(y>=0&&y<5)for(let j=0;j<4;j++){
+   const bits=parseInt(digitDraft[nums[j]*5+y],16);
+   const col=g-starts[j]-Number(j===0&&y===4&&!!(bits&1))+Number(j===3&&y===0&&!!(bits&8));
+   if(col>=0&&col<4&&(bits&(1<<col)))lit=true;
+  }
+  ctx.beginPath();ctx.arc(400+(x-19)*19,135+(r-3)*19*Math.sqrt(3),17,0,2*Math.PI);
+  ctx.fillStyle=lit?'#e9fff7':'#233044';ctx.fill();ctx.strokeStyle='#40546b';ctx.stroke();
+ }
+}
+$('#digits').ontoggle=()=>{
+ if(!$('#digits').open)return;
+ if(!digitDraft)digitDraft=S.digitFont;
+ refreshDigits();
+};
+function setDigit(template){
+ const pos=digitIndex*5;
+ digitDraft=digitDraft.slice(0,pos)+template.slice(pos,pos+5)+digitDraft.slice(pos+5);
+ refreshDigits();
+}
+$('#copyDiag').onclick=()=>setDigit(digitTemplates[0]);
+$('#copyClassic').onclick=()=>setDigit(digitTemplates[1]);
+$('#eraseDigit').onclick=()=>setDigit('0'.repeat(50));
+$('#saveDigits').onclick=async()=>{
+ const sent=digitDraft;
+ if(!/^[a-f0-9]{50}$/.test(sent))return;
+ send('digitFont',sent);send('font',3);
+ const saved=await saveAll();
+ if(sent===digitDraft)$('#digitResult').textContent=saved?'Свой шрифт сохранён на часах':'Нет подтверждения. Повторите сохранение.';
+ layout(true);
+};
 function drawGlyph(){
  const grid=$('#dots');
  grid.innerHTML='';
@@ -401,13 +466,10 @@ const UI=[
 ['WiFi',[{t:'info',l:'Соединение',f:()=>T.wifi==2?'Роутер · '+T.ip:T.ap?'BallClock · '+T.ip:'Подключение…'},{t:'apSecurity'},{k:'showIp',t:'sw',l:'Показывать IP на часах'},{t:'ssid',l:'Сеть роутера · 2,4 ГГц'},{t:'btn',l:'Обновить список сетей',a:scan},{t:'info',l:'Поиск сетей',f:()=>wifiScanning||SCAN.scanning?'Идёт поиск…':SCAN.error?'Поиск не удался. Повторите через несколько секунд.':(SCAN.nets||[]).length?'Найдено: '+SCAN.nets.length:'Нажмите «Обновить список сетей»'},{t:'pwd',loc:'pass',l:'Пароль выбранной сети'},{t:'txt',loc:'ssid2',l:'Резервная сеть 2,4 ГГц (необязательно)',if:s=>'ssid2' in s},
 {t:'pwd',loc:'pass2',l:'Пароль резервной сети',if:s=>'ssid2' in s},
 {t:'info',l:'Профиль Wi-Fi',f:()=>T.wifiProfile===2?'Резервный':T.wifiProfile===1?'Основной':'Точка доступа',if:s=>'ssid2' in s},
-{k:'wifiCompat',t:'sw',l:'Пробовать 11g и 11b при сбое',if:s=>'wifiCompat' in s},
-{t:'info',l:'Радиорежим',f:()=>phyName(T.wifiPhy)+(T.wifiPhyFailed?' · смена не удалась':''),if:s=>'wifiCompat' in s},
-{t:'info',l:'Запуски подключения',f:()=>String(T.wifiAttempts||0),if:s=>'wifiCompat' in s},
-{t:'info',l:'Последний обрыв',f:()=>disconnectText(T),if:s=>'ssid2' in s},
+{t:'info',l:'Код последнего обрыва',f:()=>T.wifiReason||'—',if:s=>'ssid2' in s},
 {t:'btn',l:'Подключить к роутеру',a:applyNetwork}]]];
 function row(it){const r=document.createElement(it.t==='sw'||it.t==='col'?'div':'label');r.className='r';const sp=document.createElement('span');sp.textContent=it.l;let c;const v=it.loc?W[it.loc]:(it.get?it.get(S[it.k]):S[it.k]);switch(it.t){
-case 'choice':{r.className='r choices';r.append(sp);const grid=document.createElement('div');grid.className='choice-grid';const options=OPT[it.k].map((name,i)=>({name,i,swatch:it.k==='pal'?SWATCH[i]:null})).filter(o=>it.k!=='bmode'||o.i!==4);if(it.k==='pal')savedGradients().forEach(g=>options.push({name:g.name,i:9+g.slot,swatch:g.colors.map(c=>'#'+c).join(',')}));options.forEach(({name,i,swatch})=>{const b=document.createElement('button');b.type='button';b.className='choice'+(+v===i?' active':'');b.setAttribute('aria-pressed',String(+v===i));b.setAttribute('data-choice',it.k+'-'+i);if(swatch){const sw=document.createElement('span');sw.className='swatch';sw.style.background='linear-gradient(100deg,'+swatch+')';b.append(sw)}const text=document.createElement('span');text.textContent=name;b.append(text);b.onclick=()=>{send(it.k,i);layout(true)};grid.append(b)});r.append(grid);return r}
+case 'choice':{r.className='r choices';r.append(sp);const grid=document.createElement('div');grid.className='choice-grid';const options=OPT[it.k].map((name,i)=>({name,i,swatch:it.k==='pal'?SWATCH[i]:null})).filter(o=>(it.k!=='font'||o.i!==3||S.digitFont)&&(it.k!=='bmode'||o.i!==4));if(it.k==='pal')savedGradients().forEach(g=>options.push({name:g.name,i:9+g.slot,swatch:g.colors.map(c=>'#'+c).join(',')}));options.forEach(({name,i,swatch})=>{const b=document.createElement('button');b.type='button';b.className='choice'+(+v===i?' active':'');b.setAttribute('aria-pressed',String(+v===i));b.setAttribute('data-choice',it.k+'-'+i);if(swatch){const sw=document.createElement('span');sw.className='swatch';sw.style.background='linear-gradient(100deg,'+swatch+')';b.append(sw)}const text=document.createElement('span');text.textContent=name;b.append(text);b.onclick=()=>{send(it.k,i);layout(true)};grid.append(b)});r.append(grid);return r}
 case 'col':return colorControl(it.k,it.l,v,hex=>send(it.k,hex));
 case 'gradients':return gradientControls();
 case 'drawing':return drawingControls();
@@ -424,6 +486,7 @@ case 'btn':c=document.createElement('button');c.className='action';c.type='butto
 function sigOf(){return tab+'|'+UI.map(g=>g[1].map(i=>!i.if||i.if(S)?1:0).join('')).join('|')}
 function build(){const app=$('#app');app.innerHTML='';$('#sectionTitle').textContent=GROUPS[tab].title;$('#sectionHint').textContent=GROUPS[tab].hint;UI.forEach(([title,items])=>{if(!GROUPS[tab].groups.includes(title))return;const s=document.createElement('section'),h=document.createElement('h2');h.textContent=title==='Часы'?'Цифры и цвет':title;s.append(h);if(title==='WiFi'){const note=document.createElement('p');note.className='note';note.textContent='Выберите сеть 2,4 ГГц и введите пароль. После проверки интернета часы отключат точку BallClock.';s.append(note)}items.forEach(it=>{if(!it.if||it.if(S))s.append(row(it))});app.append(s)});info()}
 function layout(force){
+ $('#digits').hidden=GROUPS[tab].name!=='Циферблат'||!S.digitFont;
  $('#letters').hidden=GROUPS[tab].name!=='Циферблат';
  $('#upgrade').hidden=GROUPS[tab].name!=='Сеть';
  $('#installed').textContent='Установлена версия '+(installedVersion||'до 3.0');
